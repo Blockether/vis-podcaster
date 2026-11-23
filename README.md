@@ -85,9 +85,9 @@ credit of each clip. Clone only a voice whose owner agrees.
 ## Develop
 
 ```bash
-uv sync
-uv run pytest
-uv run ruff check src tests
+uv sync --group dev
+uv run --group dev pytest
+uv run --group dev ruff check src tests
 ```
 
 ## License
