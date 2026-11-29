@@ -102,7 +102,7 @@ def _here(value):
     """Resolve a relative path against the session workspace; keep JSON text, mappings and bytes."""
     if isinstance(value, str) and not value.lstrip().startswith("{"):
         path = Path(value).expanduser()
-        return str(path if path.is_absolute() else vis.workspace_root() / path)
+        return str(path if path.is_absolute() else vis.ctx.workspace.root() / path)
     return value
 
 
@@ -125,17 +125,17 @@ def _speech():
 class VisPodcaster(Podcaster):
     """Two-host podcasts with Vis speech engines: voices, script checks, verified renders and quality gates."""
 
-    @vis.method(activity=vis.Activity(label="List podcast voices", show_start=False, render=_voices_activity))
+    @vis.extension.method(activity=vis.Activity(label="List podcast voices", show_start=False, render=_voices_activity))
     def voices(self, engine: str | None = None, *, language: str | None = "en") -> list[VoiceChoice]:
         return super().voices(engine, language=language)
 
-    @vis.method(activity=vis.Activity(label="Add podcast voice", render=_voice_activity("Add podcast voice")))
+    @vis.extension.method(activity=vis.Activity(label="Add podcast voice", render=_voice_activity("Add podcast voice")))
     def add_voice(
         self, recording: str | bytes, name: str, *, transcript: str | None = None, language: str = "en"
     ) -> VoiceChoice:
         return super().add_voice(_here(recording), name, transcript=transcript, language=language)
 
-    @vis.method(
+    @vis.extension.method(
         activity=vis.Activity(
             label="Update podcast voice", show_start=False, render=_voice_activity("Update podcast voice")
         )
@@ -145,7 +145,7 @@ class VisPodcaster(Podcaster):
     ) -> VoiceChoice:
         return super().update_voice(voice_id, name=name, language=language, transcript=transcript)
 
-    @vis.method(
+    @vis.extension.method(
         activity=vis.Activity(
             label="Remove podcast voice", show_start=False, render=_voice_activity("Remove podcast voice")
         )
@@ -153,11 +153,11 @@ class VisPodcaster(Podcaster):
     def remove_voice(self, voice_id: str) -> bool:
         return super().remove_voice(voice_id)
 
-    @vis.method(activity=vis.Activity(label="Check podcast script", show_start=False, render=_check_activity))
+    @vis.extension.method(activity=vis.Activity(label="Check podcast script", show_start=False, render=_check_activity))
     def check(self, script: str | dict) -> ScriptCheck:
         return super().check(_here(script))
 
-    @vis.method(activity=vis.Activity(label="Render podcast", render=_render_activity))
+    @vis.extension.method(activity=vis.Activity(label="Render podcast", render=_render_activity))
     def render(
         self,
         script: str | dict,
@@ -169,7 +169,7 @@ class VisPodcaster(Podcaster):
         force: bool = False,
     ) -> Render:
         def progress(done: int, total: int, message: str) -> None:
-            vis.publish_activity(
+            vis.activity.publish(
                 vis.ActivityPresentation("Render podcast", message, (vis.ActivityProgress("Lines", done, total),))
             )
 
@@ -183,23 +183,27 @@ class VisPodcaster(Podcaster):
             force=force,
         )
         try:
-            row = vis.attach(result.audio, label="Episode", audience="user")
+            row = vis.attachments.create(result.audio, label="Episode", audience="user")
         except Exception:  # noqa: BLE001 - without a python_execution block there is no transcript to attach to
             return result
-        review = vis.attach(result.review, label="Changes", audience="user")["id"] if result.review else None
+        review = (
+            vis.attachments.create(result.review, label="Changes", audience="user")["id"] if result.review else None
+        )
         return dataclasses.replace(result, attachment_id=row["id"], review_attachment_id=review)
 
-    @vis.method(activity=vis.Activity(label="Evaluate podcast", render=_evaluate_activity))
+    @vis.extension.method(activity=vis.Activity(label="Evaluate podcast", render=_evaluate_activity))
     def evaluate(
         self, audio_file: str, script: str | dict, *, gates: Gates | None = None, timeout: float = 3600
     ) -> Quality:
         return super().evaluate(_here(audio_file), _here(script), gates=gates, timeout=timeout)
 
-    @vis.method(activity=vis.Activity(label="Check podcast series", show_start=False, render=_series_activity))
+    @vis.extension.method(
+        activity=vis.Activity(label="Check podcast series", show_start=False, render=_series_activity)
+    )
     def check_series(self, scripts: list[str | dict]) -> SeriesReport:
         return series.check_series([_here(s) for s in scripts])
 
-    @vis.method(activity=vis.Activity(label="Assemble audiobook", render=_assemble_activity))
+    @vis.extension.method(activity=vis.Activity(label="Assemble audiobook", render=_assemble_activity))
     def assemble(
         self,
         renders: list[str],
@@ -235,7 +239,7 @@ for _name in ("check_series", "assemble"):
     getattr(VisPodcaster, _name).__doc__ = getattr(series, _name).__doc__
 
 
-vis.register_extension(
+vis.extension.register(
     vis.Extension(
         name="vis-podcaster",
         description="Produce two-host podcasts with Vis speech engines, ASR-verified takes and quality gates.",
