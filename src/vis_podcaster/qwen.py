@@ -148,11 +148,40 @@ def _entries(folder: Path) -> list[dict]:
     return json.loads(index.read_text(encoding="utf-8"))
 
 
+class _Unset:
+    pass
+
+
+_UNSET = _Unset()
+
+
 def _slug(name: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     if not slug:
         raise ValueError(f"the voice name {name!r} has no letters or digits")
     return slug
+
+
+class _GatewaySpeech:
+    """Adapt SDK voice records to the podcast speech interface."""
+
+    def __init__(self, speech: Any):
+        self._speech = speech
+
+    def voices(self, engine: str | None = None) -> list[Any]:
+        return self._speech.voices.list(engine)
+
+    def add_voice(self, recording: str | Path | bytes, name: str, **options: Any) -> Any:
+        return self._speech.voices.create(recording, name, **options)
+
+    def update_voice(self, voice_id: str, **changes: Any) -> Any:
+        return self._speech.voices.update(voice_id, **changes)
+
+    def remove_voice(self, voice_id: str, **options: Any) -> bool:
+        return self._speech.voices.delete(voice_id, **options)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._speech, name)
 
 
 class QwenSpeech:
@@ -207,7 +236,7 @@ class QwenSpeech:
 
     def voices(self, engine: str | None = None) -> list[Any]:
         if engine != ENGINE:
-            return self._base.voices(engine)
+            return _GatewaySpeech(self._base).voices(engine)
         if not self.is_available:
             raise RuntimeError(f"{ENGINE}: no Python with mlx-audio at {self._python}")
         clones = [
@@ -259,8 +288,10 @@ class QwenSpeech:
         Without `transcript`, the Vis ASR writes it. A voice with the same name is replaced.
         """
         if engine != ENGINE:
-            return self._base.add_voice(
-                recording, name, language=language, transcript=transcript, engine=engine, **kwargs
+            if engine is not None:
+                kwargs["engine"] = engine
+            return _GatewaySpeech(self._base).add_voice(
+                recording, name, language=language, transcript=transcript, **kwargs
             )
         vid = _slug(name)
         if any(e["id"] == vid for e in _entries(self._presets)):
@@ -285,23 +316,28 @@ class QwenSpeech:
         voice_id: str,
         *,
         engine: str | None = None,
-        name: str | None = None,
-        language: str | None = None,
-        transcript: str | None = None,
+        name: str | None | _Unset = _UNSET,
+        language: str | None | _Unset = _UNSET,
+        transcript: str | None | _Unset = _UNSET,
         **kwargs: Any,
     ) -> Any:
         """Change the label, language or clip transcript of an added voice. None removes a value."""
         if engine != ENGINE:
-            changes = {"name": name, "language": language, "transcript": transcript, **kwargs}
-            return self._base.update_voice(voice_id, engine=engine, **changes)
+            fields = {"name": name, "language": language, "transcript": transcript}
+            changes = {key: value for key, value in fields.items() if value is not _UNSET} | kwargs
+            if engine is not None:
+                changes["engine"] = engine
+            return _GatewaySpeech(self._base).update_voice(voice_id, **changes)
         with self._library_lock:
             entries = _entries(self._library)
             entry = next((e for e in entries if e["id"] == voice_id), None)
             if entry is None:
                 raise KeyError(f"no added voice {voice_id!r}")
-            entry["label"] = name or entry["label"]
-            entry["language"] = language
-            if transcript:
+            if isinstance(name, str) and name:
+                entry["label"] = name
+            if not isinstance(language, _Unset):
+                entry["language"] = language
+            if isinstance(transcript, str) and transcript:
                 entry["transcript"] = transcript
             self._write(entries)
         return Voice(voice_id, entry["label"], entry["language"], True)
@@ -309,7 +345,9 @@ class QwenSpeech:
     def remove_voice(self, voice_id: str, *, engine: str | None = None, **kwargs: Any) -> bool:
         """Delete an added voice. Return False when it does not exist."""
         if engine != ENGINE:
-            return self._base.remove_voice(voice_id, engine=engine, **kwargs)
+            if engine is not None:
+                kwargs["engine"] = engine
+            return _GatewaySpeech(self._base).remove_voice(voice_id, **kwargs)
         with self._library_lock:
             entries = _entries(self._library)
             kept = [e for e in entries if e["id"] != voice_id]

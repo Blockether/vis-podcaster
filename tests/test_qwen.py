@@ -7,8 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
+from blockether.vis.engine import Speech
 
-from vis_podcaster import audio, qwen
+from vis_podcaster import Podcaster, audio, qwen
 from vis_podcaster.qwen import CLONE_MODEL, ENGINE, MODEL, PRESETS, QwenSpeech
 
 STUB = r"""
@@ -32,8 +33,11 @@ for line in sys.stdin:
 class Base:
     def __init__(self):
         self.calls = []
+        self.voices = SimpleNamespace(
+            list=self.list_voices, create=self.create_voice, update=self.update_voice, delete=self.delete_voice
+        )
 
-    def voices(self, engine=None):
+    def list_voices(self, engine=None):
         self.calls.append(("voices", engine))
         return ["vis-voice"]
 
@@ -45,8 +49,16 @@ class Base:
         self.calls.append(("transcribe", engine))
         return SimpleNamespace(text="heard words")
 
-    def add_voice(self, *args, **kwargs):
-        return "added"
+    def create_voice(self, recording, name, *, engine="default", **kwargs):
+        assert engine is not None
+        return recording, name, engine
+
+    def update_voice(self, voice_id, *, engine="default", **changes):
+        assert engine is not None
+        return voice_id, changes, engine
+
+    def delete_voice(self, voice_id, *, engine="default"):
+        return (voice_id, engine) == ("me", "default")
 
 
 def test_other_engines_go_to_vis():
@@ -55,8 +67,25 @@ def test_other_engines_go_to_vis():
     assert s.voices("vibevoice-local") == ["vis-voice"]
     assert s.speak("hi", voice="emma", engine="vibevoice-local") == "vis-speech"
     assert s.transcribe(b"", engine="parakeet-local").text == "heard words"
-    assert s.add_voice(b"", "me") == "added"
+    assert s.add_voice(b"", "me") == (b"", "me", "default")
+    assert s.update_voice("me", name="new", engine="custom") == (
+        "me",
+        {"name": "new"},
+        "custom",
+    )
+    assert s.update_voice("me", language=None) == ("me", {"language": None}, "default")
+    assert s.remove_voice("me")
     assert ("speak", "vibevoice-local", "emma") in base.calls
+
+
+def test_podcaster_accepts_sdk_speech():
+    def get_voices(*, query):
+        assert query == {"engine": "vibevoice-local"}
+        return {"voices": [{"id": "emma", "label": "Emma", "language": "en"}]}
+
+    speech = Speech(SimpleNamespace(routes=SimpleNamespace(get_speech_voices=get_voices)))
+    voices = Podcaster(lambda: speech).voices("vibevoice-local")
+    assert [(voice.id, voice.label) for voice in voices] == [("emma", "Emma")]
 
 
 def test_missing_environment_lists_no_voices():

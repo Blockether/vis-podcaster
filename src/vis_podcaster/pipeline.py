@@ -14,8 +14,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 
+from blockether.vis.engine import Speech
+
 from vis_podcaster import audio
 from vis_podcaster.qwen import ENGINE as QWEN_ENGINE
+from vis_podcaster.qwen import _GatewaySpeech
 from vis_podcaster.script import Episode, Issue, ScriptError, check_script, estimated_minutes, load_episode
 from vis_podcaster.text import WordErrors, fact_heard, proper_names, word_count, word_errors
 
@@ -54,7 +57,7 @@ MAX_WORDS_PER_SECOND = 5.5
 
 
 class SpeechApi(Protocol):
-    """The part of `blockether.vis.extension.speech` that the pipeline uses."""
+    """The speech interface that the podcast pipeline uses."""
 
     def voices(self, engine: str | None = None) -> list[Any]: ...
     def speak(
@@ -495,7 +498,7 @@ class Podcaster:
 
     def __init__(
         self,
-        speech: SpeechApi | Callable[[], SpeechApi],
+        speech: Speech | SpeechApi | Callable[[], Speech | SpeechApi],
         *,
         asr_engine: str = ASR_ENGINE,
         judge_engine: str = JUDGE_ENGINE,
@@ -507,7 +510,10 @@ class Podcaster:
     @property
     def _api(self) -> SpeechApi:
         s = self._speech
-        return s() if callable(s) and not hasattr(s, "speak") else s
+        api = s() if callable(s) and not hasattr(s, "speak") else s
+        if isinstance(api, Speech):
+            return _GatewaySpeech(api)
+        return api
 
     def voices(self, engine: str | None = None, *, language: str | None = "en") -> list[VoiceChoice]:
         """List the voices that hosts can use, by engine. `language` None keeps every language.
