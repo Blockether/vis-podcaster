@@ -16,7 +16,7 @@ import re
 import subprocess
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -171,7 +171,7 @@ class _GatewaySpeech:
     transcribe = staticmethod(vis.speech.transcribe)
 
     @staticmethod
-    def _voice(row: dict[str, Any]) -> Voice:
+    def _voice(row: Mapping[str, Any]) -> Voice:
         return Voice(row["id"], row.get("label", row["id"]), row.get("language"), row.get("is_imported", False))
 
     def voices(self, engine: str | None = None) -> list[Voice]:
