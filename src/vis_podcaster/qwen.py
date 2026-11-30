@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from blockether import vis
+
 from vis_podcaster import audio
 
 log = logging.getLogger(__name__)
@@ -163,31 +165,42 @@ def _slug(name: str) -> str:
 
 
 class _GatewaySpeech:
-    """Adapt SDK voice records to the podcast speech interface."""
+    """Use the current Vis binding for speech and the selected voice engine."""
 
-    def __init__(self, speech: Any):
-        self._speech = speech
+    speak = staticmethod(vis.speech.speak)
+    transcribe = staticmethod(vis.speech.transcribe)
 
-    def voices(self, engine: str | None = None) -> list[Any]:
-        return self._speech.voices.list(engine)
+    @staticmethod
+    def _voice(row: dict[str, Any]) -> Voice:
+        return Voice(row["id"], row.get("label", row["id"]), row.get("language"), row.get("is_imported", False))
 
-    def add_voice(self, recording: str | Path | bytes, name: str, **options: Any) -> Any:
-        return self._speech.voices.create(recording, name, **options)
+    def voices(self, engine: str | None = None) -> list[Voice]:
+        query = {"engine": engine} if engine is not None else {}
+        return [self._voice(row) for row in vis.context.routes().get_speech_voices(query=query)["voices"]]
 
-    def update_voice(self, voice_id: str, **changes: Any) -> Any:
-        return self._speech.voices.update(voice_id, **changes)
+    def add_voice(self, recording: str | Path | bytes, name: str, **options: Any) -> vis.Voice:
+        return vis.Voice.create(recording, name, **options)
 
-    def remove_voice(self, voice_id: str, **options: Any) -> bool:
-        return self._speech.voices.delete(voice_id, **options)
+    def update_voice(self, voice_id: str, *, engine: str = "pocket-tts-local", **changes: Any) -> Voice:
+        body = {"text" if key == "transcript" else key: value for key, value in changes.items()}
+        if not body:
+            raise ValueError("give name, language or transcript")
+        response = vis.context.routes().patch_speech_voice(voice_id, query={"engine": engine}, body=body)
+        return self._voice(response["voice"])
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._speech, name)
+    def remove_voice(self, voice_id: str, *, engine: str = "pocket-tts-local") -> bool:
+        try:
+            return vis.context.routes().delete_speech_voice(voice_id, query={"engine": engine})["is_forgotten"]
+        except vis.errors.GatewayError as error:
+            if error.status == 404:
+                return False
+            raise
 
 
 class QwenSpeech:
     """A speech API that adds the `qwen3-tts-mlx` engine to a Vis speech API.
 
-    `base` is the Vis speech API or a callable that returns it. `python` must have `mlx-audio`.
+    `base` is the Vis speech API or a callable that returns it. With no base, use the current Vis binding. `python` must have `mlx-audio`.
     Cloned voices come from the bundled `presets` folder and the `library` folder of added voices.
     Threads can speak at the same time: each take uses a free worker or starts a new one. Each worker
     holds its own copy of the model, so at most `max_workers` run; a take beyond that waits for one.
@@ -195,7 +208,7 @@ class QwenSpeech:
 
     def __init__(
         self,
-        base: Any | Callable[[], Any],
+        base: Any | Callable[[], Any] = None,
         *,
         python: str | Path = PYTHON,
         model: str = MODEL,
@@ -204,7 +217,7 @@ class QwenSpeech:
         library: str | Path = LIBRARY,
         max_workers: int = MAX_WORKERS,
     ):
-        self._base_ref = base
+        self._base_ref = _GatewaySpeech() if base is None else base
         self._python = Path(python)
         self._model = model
         self._clone_model = clone_model
@@ -236,7 +249,7 @@ class QwenSpeech:
 
     def voices(self, engine: str | None = None) -> list[Any]:
         if engine != ENGINE:
-            return _GatewaySpeech(self._base).voices(engine)
+            return self._base.voices(engine)
         if not self.is_available:
             raise RuntimeError(f"{ENGINE}: no Python with mlx-audio at {self._python}")
         clones = [
@@ -290,9 +303,7 @@ class QwenSpeech:
         if engine != ENGINE:
             if engine is not None:
                 kwargs["engine"] = engine
-            return _GatewaySpeech(self._base).add_voice(
-                recording, name, language=language, transcript=transcript, **kwargs
-            )
+            return self._base.add_voice(recording, name, language=language, transcript=transcript, **kwargs)
         vid = _slug(name)
         if any(e["id"] == vid for e in _entries(self._presets)):
             raise ValueError(f"{vid!r} is a bundled voice; choose another name")
@@ -327,7 +338,7 @@ class QwenSpeech:
             changes = {key: value for key, value in fields.items() if value is not _UNSET} | kwargs
             if engine is not None:
                 changes["engine"] = engine
-            return _GatewaySpeech(self._base).update_voice(voice_id, **changes)
+            return self._base.update_voice(voice_id, **changes)
         with self._library_lock:
             entries = _entries(self._library)
             entry = next((e for e in entries if e["id"] == voice_id), None)
@@ -347,7 +358,7 @@ class QwenSpeech:
         if engine != ENGINE:
             if engine is not None:
                 kwargs["engine"] = engine
-            return _GatewaySpeech(self._base).remove_voice(voice_id, **kwargs)
+            return self._base.remove_voice(voice_id, **kwargs)
         with self._library_lock:
             entries = _entries(self._library)
             kept = [e for e in entries if e["id"] != voice_id]

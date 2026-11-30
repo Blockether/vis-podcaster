@@ -4,12 +4,15 @@ import math
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from blockether.vis.engine import Speech
+from blockether import vis
+from blockether.vis._declare import discover
 
-from vis_podcaster import Podcaster, audio, qwen
+from vis_podcaster import Podcaster, Quality, Render, audio, qwen
 from vis_podcaster.qwen import CLONE_MODEL, ENGINE, MODEL, PRESETS, QwenSpeech
 
 STUB = r"""
@@ -33,11 +36,8 @@ for line in sys.stdin:
 class Base:
     def __init__(self):
         self.calls = []
-        self.voices = SimpleNamespace(
-            list=self.list_voices, create=self.create_voice, update=self.update_voice, delete=self.delete_voice
-        )
 
-    def list_voices(self, engine=None):
+    def voices(self, engine=None):
         self.calls.append(("voices", engine))
         return ["vis-voice"]
 
@@ -49,7 +49,7 @@ class Base:
         self.calls.append(("transcribe", engine))
         return SimpleNamespace(text="heard words")
 
-    def create_voice(self, recording, name, *, engine="default", **kwargs):
+    def add_voice(self, recording, name, *, engine="default", **kwargs):
         assert engine is not None
         return recording, name, engine
 
@@ -57,7 +57,7 @@ class Base:
         assert engine is not None
         return voice_id, changes, engine
 
-    def delete_voice(self, voice_id, *, engine="default"):
+    def remove_voice(self, voice_id, *, engine="default"):
         return (voice_id, engine) == ("me", "default")
 
 
@@ -78,14 +78,68 @@ def test_other_engines_go_to_vis():
     assert ("speak", "vibevoice-local", "emma") in base.calls
 
 
-def test_podcaster_accepts_sdk_speech():
+def test_podcaster_accepts_sdk_speech(monkeypatch):
     def get_voices(*, query):
         assert query == {"engine": "vibevoice-local"}
         return {"voices": [{"id": "emma", "label": "Emma", "language": "en"}]}
 
-    speech = Speech(SimpleNamespace(routes=SimpleNamespace(get_speech_voices=get_voices)))
-    voices = Podcaster(lambda: speech).voices("vibevoice-local")
+    client = vis.Client.gateway("http://127.0.0.1:1")
+    monkeypatch.setattr(client.routes, "get_speech_voices", get_voices)
+    try:
+        with client.bind():
+            voices = Podcaster().voices("vibevoice-local")
+    finally:
+        client.close()
     assert [(voice.id, voice.label) for voice in voices] == [("emma", "Emma")]
+
+
+def test_bound_voice_changes_keep_the_engine_and_can_clear_the_transcript(monkeypatch):
+    def patch(voice_id, *, query, body):
+        assert (voice_id, query, body) == ("emma", {"engine": "pocket-tts-local"}, {"text": None})
+        return {"voice": {"id": voice_id, "label": "Emma", "language": "en"}}
+
+    def delete(voice_id, *, query):
+        assert (voice_id, query) == ("emma", {"engine": "pocket-tts-local"})
+        raise vis.errors.GatewayError(404, "voice-not-found")
+
+    client = vis.Client.gateway("http://127.0.0.1:1")
+    monkeypatch.setattr(client.routes, "patch_speech_voice", patch)
+    monkeypatch.setattr(client.routes, "delete_speech_voice", delete)
+    try:
+        with client.bind():
+            podcast = Podcaster()
+            assert podcast.update_voice("emma", transcript="").label == "Emma"
+            assert not podcast.remove_voice("emma")
+    finally:
+        client.close()
+
+
+def test_loaded_render_publishes_episode_and_review_from_the_workspace(monkeypatch):
+    spec = spec_from_file_location("podcaster_extension", Path(__file__).resolve().parents[1] / "extension.py")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    methods = discover(module).to_declaration()["symbols"][0]["methods"]
+    render = next(method["fn"] for method in methods if method["name"] == "render")
+
+    def render_files(self, script, out_dir, *, progress, **options):
+        assert Path(script) == root / "script.json"
+        assert Path(out_dir) == root / "output"
+        Path(out_dir).mkdir()
+        episode, review = Path(out_dir) / "episode.mp3", Path(out_dir) / "changes.mp3"
+        episode.write_bytes(b"episode bytes")
+        review.write_bytes(b"changed lines")
+        progress(1, 1, "Line 1/1")
+        quality = Quality(0, 1, 0, 0, (), -16, -1, 0, 1, 120, 0, 0, 0, ())
+        return Render(str(episode), "", "", (), 0, (), 1, quality, review=str(review))
+
+    monkeypatch.setattr(Podcaster, "render", render_files)
+    with vis.testing.LocalBackend() as backend, backend.bind(session_id="test", call=object()):
+        root = vis.context.workspace_root()
+        result = render("script.json", "output")
+        episode = vis.Attachment.get(result.attachment_id)
+        review = vis.Attachment.get(result.review_attachment_id)
+        assert (episode.label, episode.read()) == ("Episode", b"episode bytes")
+        assert (review.label, review.read()) == ("Changes", b"changed lines")
 
 
 def test_missing_environment_lists_no_voices():

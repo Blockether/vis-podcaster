@@ -30,7 +30,7 @@ result at once.
 
 ## Requirements
 
-- A Vis build with the speech API (`vis.speech`).
+- Vis 0.8 or newer.
 - For the fastest and most natural voices: Apple silicon and a Python with `mlx-audio` at
   `~/.vis/podcaster/mlx-venv/bin/python`, or in `VIS_PODCASTER_QWEN_PYTHON`. Without it, the same
   voices work on `qwen3-tts-local`, but slower.

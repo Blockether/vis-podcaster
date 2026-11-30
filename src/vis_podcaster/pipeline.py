@@ -14,8 +14,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 
-from blockether.vis.engine import Speech
-
 from vis_podcaster import audio
 from vis_podcaster.qwen import ENGINE as QWEN_ENGINE
 from vis_podcaster.qwen import _GatewaySpeech
@@ -492,28 +490,25 @@ def _vtt_time(t: float) -> str:
 class Podcaster:
     """Produce two-host podcasts with Vis speech engines.
 
-    `speech` is `blockether.vis.extension.speech` inside Vis, or `GatewayClient(...).speech`
-    from the SDK. A callable that returns it is also accepted, so the host binds it per call.
+    By default, speech uses the current Vis binding. Pass a speech API or a callable
+    that returns one to use a different engine.
     """
 
     def __init__(
         self,
-        speech: Speech | SpeechApi | Callable[[], Speech | SpeechApi],
+        speech: SpeechApi | Callable[[], SpeechApi] | None = None,
         *,
         asr_engine: str = ASR_ENGINE,
         judge_engine: str = JUDGE_ENGINE,
     ):
-        self._speech = speech
+        self._speech = _GatewaySpeech() if speech is None else speech
         self._asr_engine = asr_engine
         self._judge_engine = judge_engine
 
     @property
     def _api(self) -> SpeechApi:
         s = self._speech
-        api = s() if callable(s) and not hasattr(s, "speak") else s
-        if isinstance(api, Speech):
-            return _GatewaySpeech(api)
-        return api
+        return s() if callable(s) and not hasattr(s, "speak") else s
 
     def voices(self, engine: str | None = None, *, language: str | None = "en") -> list[VoiceChoice]:
         """List the voices that hosts can use, by engine. `language` None keeps every language.
