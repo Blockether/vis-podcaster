@@ -9,12 +9,17 @@ import math
 import re
 import shutil
 import subprocess
+import sys
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from blockether import vis
+from blockether.vis import _records
+from blockether.vis._declare import discover
 
-from vis_podcaster import audio
+from vis_podcaster import audio, series
 from vis_podcaster.script import load_episode
 from vis_podcaster.series import Book, assemble, check_series
 
@@ -381,3 +386,35 @@ def test_speed_makes_the_speech_faster_with_the_same_pitch(renders, tmp_path):
     for bad in (0.4, 2.5):
         with pytest.raises(ValueError, match="speed must be from 0.5 to 2.0"):
             assemble(renders, tmp_path / "bad.mp3", speed=bad)
+
+
+def test_loaded_assemble_returns_paths_as_text(tmp_path, monkeypatch):
+    """The host encodes a tool result as data, so a `Path` in the book breaks the call."""
+    spec = spec_from_file_location("podcaster_extension", Path(__file__).resolve().parents[1] / "extension.py")
+    module = module_from_spec(spec)
+    # The record types resolve their annotations by module name, as a loaded extension does.
+    sys.modules["podcaster_extension"] = module
+    spec.loader.exec_module(module)
+    methods = discover(module).to_declaration()["symbols"][0]["methods"]
+    tool = next(method["fn"] for method in methods if method["name"] == "assemble")
+
+    out = tmp_path / "book.m4b"
+    library = Book(
+        out,
+        out.with_suffix(".vtt"),
+        (series.Chapter("One", 0.0, 60.0, tmp_path / "ch1"),),
+        60.0,
+        audio.Loudness(-16.0, -1.0, 5.0),
+    )
+    # The library record cannot cross the boundary: the encoder refuses a PosixPath.
+    with pytest.raises(TypeError, match="unsupported callback result type: PosixPath"):
+        _records.callback_result(library)
+
+    monkeypatch.setattr(series, "assemble", lambda *args, **options: library)
+    with vis.testing.LocalBackend() as backend, backend.bind(session_id="test"):
+        book = tool([str(tmp_path / "ch1")], str(out))
+    assert (book.audio, book.transcript) == (str(out), str(out.with_suffix(".vtt")))
+    assert [(c.title, c.source) for c in book.chapters] == [("One", str(tmp_path / "ch1"))]
+    encoded = _records.encode(book)["__vis_attrs__"]
+    assert encoded["chapters"][0]["__vis_attrs__"]["source"] == str(tmp_path / "ch1")
+    assert _records.callback_result(book).audio == str(out)

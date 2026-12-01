@@ -117,6 +117,8 @@ def test_bound_voice_changes_keep_the_engine_and_can_clear_the_transcript(monkey
 def test_loaded_render_publishes_episode_and_review_from_the_workspace(monkeypatch):
     spec = spec_from_file_location("podcaster_extension", Path(__file__).resolve().parents[1] / "extension.py")
     module = module_from_spec(spec)
+    # The record types resolve their annotations by module name, as a loaded extension does.
+    sys.modules["podcaster_extension"] = module
     spec.loader.exec_module(module)
     methods = discover(module).to_declaration()["symbols"][0]["methods"]
     render = next(method["fn"] for method in methods if method["name"] == "render")

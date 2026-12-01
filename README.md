@@ -4,33 +4,11 @@ Turn a written dialogue into a mastered two-host podcast episode with Vis speech
 
 ## When to use
 
-- You want a short spoken episode on a topic, with two hosts who talk to each other.
-- You want each line checked by speech recognition, so that a mispronounced line is recorded again.
-- You want to compare your episode with audio from another tool, against the same quality gates.
-- You want a series of episodes joined into one audiobook with chapters.
-
-## What you get
-
-Ask Vis for an episode in a chat, for example: "Make a five-minute podcast about the Broad Street
-cholera outbreak." The `podcast` skill then does these steps:
-
-1. It researches the topic, writes the script and checks the facts against sources.
-2. It scores the script against ten review criteria, such as hook, roles, listening and ending.
-3. It speaks each line, checks it with speech recognition and records it again when the check fails.
-4. A second recognizer judges the finished file.
-
-The result is `episode.mp3`, `episode.vtt` subtitles and a quality report. The report gives the word
-error rate, the critical facts that the listener hears, loudness and pace. For each missing fact, it
-gives the line, the time and what each recognizer heard.
-
-When you change the script and render again, only the changed lines are spoken again, and the judge
-hears again only the parts of the episode near them. `changes.mp3` then holds only those lines, so
-you can review an edit without the full episode. A render of an unchanged script returns the earlier
-result at once.
+See [Details](docs/details.md) for when to use the extension, what a render gives you and the voices.
 
 ## Requirements
 
-- Vis 0.8 or newer.
+- Vis (`vis-agent`) 0.8.0 or newer and Python 3.12 or newer.
 - For the fastest and most natural voices: Apple silicon and a Python with `mlx-audio` at
   `~/.vis/podcaster/mlx-venv/bin/python`, or in `VIS_PODCASTER_QWEN_PYTHON`. Without it, the same
   voices work on `qwen3-tts-local`, but slower.
@@ -38,15 +16,32 @@ result at once.
 
 ## Install
 
-Install `vis-podcaster` from the Vis Extension Center, then select it for your sessions.
+```bash
+vis-agent extension install Blockether/vis-podcaster --trust
+```
 
-## Use it from Python
+Then run `/reload` in Vis.
+
+## Run an episode in `py3`
+
+The `podcast` tools:
+
+| Tool | Result |
+|---|---|
+| `podcast.check(script)` | The issues, the size and the voice of each host. |
+| `podcast.render(script, out_dir)` | The episode, its subtitles and the quality report. |
+| `podcast.evaluate(audio_file, script)` | The gates of an audio file that another tool made. |
+| `podcast.check_series(scripts)` | The checks of several scripts in one result. |
+| `podcast.assemble(renders, out_file)` | One audiobook with chapters, from rendered episodes. |
+| `podcast.voices()`, `podcast.add_voice(...)`, `podcast.update_voice(...)`, `podcast.remove_voice(...)` | The voices of this machine. |
+
+A script, an audio file and a folder are paths relative to the workspace root.
 
 ```python
 check = await podcast.check("episode.json")
 print(check)
-r = await podcast.render("episode.json", "out/episode")
-print(r)
+episode = await podcast.render("episode.json", "out/episode")
+print(episode)
 ```
 
 For a series, check the scripts together, render each episode into its own directory, then join
@@ -73,14 +68,28 @@ To use your own music, give a file, such as `music="theme.mp3"`, or a mapping, s
 To make the speech faster or slower, give `speed`, such as `speed=1.1` for 10% faster. The pitch
 does not change, and the music keeps its tempo.
 
-`skills/podcast/SKILL.md` gives the script format, the voices and the repair steps.
-`examples/great-wall.json` is a complete script.
+## From your code
 
-## Voices
+`py3` calls the tools as `await podcast.check("episode.json")`. The SDK calls are synchronous and work inside a Vis extension callback:
 
-The named voices (`stuart`, `caro`, `fabien`, `estelle` and others) are cloned from bundled clips
-with CC0-1.0 or CC-BY-4.0 licenses. `src/vis_podcaster/voices/voices.json` gives the source and the
-credit of each clip. Clone only a voice whose owner agrees.
+```python
+from blockether import vis
+
+
+class Episodes:
+    """Check and join episodes of a series."""
+
+    def join(self, folders: list[str], out: str) -> str:
+        """Join rendered episodes into one audiobook. Returns its path."""
+        book = vis.tools.podcast.assemble(folders, out, music="warm")
+        return book.audio
+
+
+ext = vis.Extension("episodes", description="Episode checks and audiobooks.")
+ext.expose(Episodes(), name="episodes")
+```
+
+Paths cross the callback boundary as text, so `book.audio`, `book.transcript` and each chapter path are strings. `vis.tools.podcast` raises `vis.errors.NoCall` in code that Vis does not call, and `vis.errors.NotBound` outside Vis.
 
 ## Develop
 

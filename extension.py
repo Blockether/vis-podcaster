@@ -8,7 +8,6 @@ from pathlib import Path
 from blockether import vis
 
 from vis_podcaster import (
-    Book,
     Gates,
     Podcaster,
     Quality,
@@ -17,9 +16,41 @@ from vis_podcaster import (
     ScriptCheck,
     SeriesReport,
     VoiceChoice,
+    audio,
     music,
     series,
 )
+
+
+@dataclasses.dataclass(frozen=True)
+class Chapter:
+    """One chapter of an assembled book. `start` and `end` are seconds on the book timeline."""
+
+    title: str
+    start: float
+    end: float
+    source: str
+
+    def __str__(self) -> str:
+        return f"{self.title}: {self.start / 60:.1f} min"
+
+
+@dataclasses.dataclass(frozen=True)
+class Book:
+    """An assembled audiobook. The paths are text, so the record crosses the host boundary."""
+
+    audio: str
+    transcript: str
+    chapters: tuple[Chapter, ...]
+    seconds: float
+    loudness: audio.Loudness
+
+    def __str__(self) -> str:
+        return (
+            f"{Path(self.audio).name}: {len(self.chapters)} chapters, "
+            f"{int(self.seconds // 60)}:{int(self.seconds % 60):02d}, "
+            f"{self.loudness.lufs:.1f} LUFS, true peak {self.loudness.true_peak:.1f} dBTP"
+        )
 
 
 def _voices_activity(*, phase, result, **_):
@@ -121,7 +152,7 @@ def _music(value):
 
 ext = vis.Extension(
     name="vis-podcaster",
-    version="0.4.0",
+    version="0.4.1",
     description="Produce two-host podcasts with Vis speech engines, ASR-verified takes and quality gates.",
     alias="podcast",
     prompt=(
@@ -228,7 +259,7 @@ class VisPodcaster(Podcaster):
         speed: float = 1.0,
         timeout: float = 1800,
     ) -> Book:
-        return series.assemble(
+        book = series.assemble(
             [_here(r) for r in renders],
             _here(out_file),
             gap=gap,
@@ -239,6 +270,13 @@ class VisPodcaster(Podcaster):
             music=_music(music),
             speed=speed,
             timeout=timeout,
+        )
+        return Book(
+            audio=str(book.audio),
+            transcript=str(book.transcript),
+            chapters=tuple(Chapter(c.title, c.start, c.end, str(c.source)) for c in book.chapters),
+            seconds=book.seconds,
+            loudness=book.loudness,
         )
 
 
