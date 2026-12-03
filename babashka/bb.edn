@@ -1,0 +1,4 @@
+{:paths ["src" "backend"]
+ :tasks {test {:extra-paths ["test" "test/resources"]
+               :requires ([vis-podcaster-bb.core-test :as test])
+               :task (test/-main)}}}

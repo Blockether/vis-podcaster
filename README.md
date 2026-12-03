@@ -8,7 +8,7 @@ See [Details](docs/details.md) for when to use the extension, what a render give
 
 ## Requirements
 
-- Vis (`vis-agent`) 0.8.0 or newer and Python 3.12 or newer.
+- Vis (`vis-agent`) 0.8.0 or newer. See [Runtimes](#runtimes) for runtime requirements.
 - For the fastest and most natural voices: Apple silicon and a Python with `mlx-audio` at
   `~/.vis/podcaster/mlx-venv/bin/python`, or in `VIS_PODCASTER_QWEN_PYTHON`. Without it, the same
   voices work on `qwen3-tts-local`, but slower.
@@ -21,6 +21,21 @@ vis-agent extension install Blockether/vis-podcaster --trust
 ```
 
 Then run `/reload` in Vis.
+
+## Runtimes
+
+Vis installs the implementation for the active runtime. Set it before you install the extension.
+Use `vis-agent set runtime python` or `vis-agent set runtime babashka`.
+
+- Python uses the Vis Python runtime (Python 3.12 or newer).
+- Babashka uses `uv` from `PATH` to run a separate Python 3.12 process. It does not
+  install or load the Vis Python runtime. Run `uv python install 3.12` to prepare this interpreter
+  before you work offline. Use a Vis version that supplies the Babashka extension speech service.
+- Both runtimes use FFmpeg for audio. Both can use the same local Vis speech engines and added voices.
+  Both attach the episode audio and any changed lines. Python also shows custom Activity cards.
+
+In Babashka, use `(podcast/check "episode.json")` and
+`(podcast/render "episode.json" "out/episode" {:max-takes 3})`.
 
 ## Run an episode in `py3`
 
@@ -96,8 +111,13 @@ Paths cross the callback boundary as text, so `book.audio`, `book.transcript` an
 ```bash
 uv sync --group dev
 uv run --group dev pytest
-uv run --group dev ruff check src tests
+uv run --group dev ruff check extension.py babashka/backend tests
+(cd babashka && bb test)
 ```
+
+Set `VIS_CONTRACT_SCHEMA_DIR` to `packages/vis-contract/resources/vis-contract/schema` in a Vis
+checkout to run the contract schema test. The parity test uses Babashka, `uv`, and FFmpeg. It uses
+sample audio in place of speech models.
 
 ## License
 

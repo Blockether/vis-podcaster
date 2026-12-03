@@ -10,16 +10,17 @@ dependencies = ["vis-agent>=0.8.0"]
 default-groups = []
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["jsonschema>=4", "pytest>=8", "ruff>=0.6"]
 
 [tool.vis]
 category = "workflows"
-source_paths = ["src"]
+source_paths = ["babashka/backend"]
 skills = [{ path = "skills/podcast", settings = false }]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["babashka/backend"]
 
 [tool.ruff]
+src = ["babashka/backend"]
 line-length = 120
 target-version = "py312"

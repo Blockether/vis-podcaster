@@ -19,11 +19,12 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-from blockether import vis
+from typing import TYPE_CHECKING, Any
 
 from vis_podcaster import audio
+
+if TYPE_CHECKING:
+    from blockether import vis
 
 log = logging.getLogger(__name__)
 
@@ -167,21 +168,36 @@ def _slug(name: str) -> str:
 class _GatewaySpeech:
     """Use the current Vis binding for speech and the selected voice engine."""
 
-    speak = staticmethod(vis.speech.speak)
-    transcribe = staticmethod(vis.speech.transcribe)
+    @staticmethod
+    def speak(*args: Any, **kwargs: Any) -> Any:
+        from blockether import vis
+
+        return vis.speech.speak(*args, **kwargs)
+
+    @staticmethod
+    def transcribe(*args: Any, **kwargs: Any) -> Any:
+        from blockether import vis
+
+        return vis.speech.transcribe(*args, **kwargs)
 
     @staticmethod
     def _voice(row: Mapping[str, Any]) -> Voice:
         return Voice(row["id"], row.get("label", row["id"]), row.get("language"), row.get("is_imported", False))
 
     def voices(self, engine: str | None = None) -> list[Voice]:
+        from blockether import vis
+
         query = {"engine": engine} if engine is not None else {}
         return [self._voice(row) for row in vis.context.routes().get_speech_voices(query=query)["voices"]]
 
     def add_voice(self, recording: str | Path | bytes, name: str, **options: Any) -> vis.Voice:
+        from blockether import vis
+
         return vis.Voice.create(recording, name, **options)
 
     def update_voice(self, voice_id: str, *, engine: str = "pocket-tts-local", **changes: Any) -> Voice:
+        from blockether import vis
+
         body = {"text" if key == "transcript" else key: value for key, value in changes.items()}
         if not body:
             raise ValueError("give name, language or transcript")
@@ -189,6 +205,8 @@ class _GatewaySpeech:
         return self._voice(response["voice"])
 
     def remove_voice(self, voice_id: str, *, engine: str = "pocket-tts-local") -> bool:
+        from blockether import vis
+
         try:
             return vis.context.routes().delete_speech_voice(voice_id, query={"engine": engine})["is_forgotten"]
         except vis.errors.GatewayError as error:

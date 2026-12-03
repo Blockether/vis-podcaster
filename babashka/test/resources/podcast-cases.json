@@ -1,0 +1,238 @@
+{
+  "text": "The gears turn inside the clock.",
+  "script": {
+    "title": "Clock",
+    "show": "Repairs",
+    "hosts": [
+      {
+        "id": "a",
+        "name": "Ann",
+        "engine": "pocket-tts-local",
+        "voice": "ann"
+      },
+      {
+        "id": "b",
+        "name": "Ben",
+        "engine": "pocket-tts-local",
+        "voice": "ben"
+      }
+    ],
+    "lines": [
+      {
+        "speaker": "a",
+        "text": "The gears turn inside the clock."
+      },
+      {
+        "speaker": "b",
+        "text": "The gears turn inside the clock."
+      }
+    ]
+  },
+  "calls": [
+    {
+      "tool": "voices",
+      "args": [],
+      "opts": {
+        "engine": "pocket-tts-local",
+        "language": null
+      }
+    },
+    {
+      "tool": "voices",
+      "args": [],
+      "opts": {
+        "engine": "missing"
+      },
+      "error": "no speech engine answered"
+    },
+    {
+      "tool": "add_voice",
+      "args": [
+        "sample.wav",
+        "New Ann"
+      ],
+      "opts": {
+        "transcript": "A sample.",
+        "language": "fr"
+      }
+    },
+    {
+      "tool": "add_voice",
+      "args": [
+        "absent.wav",
+        "New Ann"
+      ],
+      "opts": {},
+      "error": "absent.wav"
+    },
+    {
+      "tool": "update_voice",
+      "args": [
+        "new-ann"
+      ],
+      "opts": {
+        "name": "Ann of Paris",
+        "transcript": ""
+      }
+    },
+    {
+      "tool": "update_voice",
+      "args": [
+        "new-ann"
+      ],
+      "opts": {},
+      "error": "give name, language or transcript"
+    },
+    {
+      "tool": "remove_voice",
+      "args": [
+        "new-ann"
+      ],
+      "opts": {}
+    },
+    {
+      "tool": "remove_voice",
+      "args": [
+        "absent"
+      ],
+      "opts": {}
+    },
+    {
+      "tool": "remove_voice",
+      "args": [
+        "broken"
+      ],
+      "opts": {},
+      "error": "voice library is unavailable"
+    },
+    {
+      "tool": "check",
+      "args": [
+        "script.json"
+      ],
+      "opts": {}
+    },
+    {
+      "tool": "check",
+      "args": [
+        {}
+      ],
+      "opts": {}
+    },
+    {
+      "tool": "render",
+      "args": [
+        "script.json",
+        "episode"
+      ],
+      "opts": {
+        "gates": {
+          "min_wpm": 0
+        },
+        "max_takes": 1
+      }
+    },
+    {
+      "tool": "render",
+      "args": [
+        {},
+        "broken"
+      ],
+      "opts": {},
+      "error": "title"
+    },
+    {
+      "tool": "evaluate",
+      "args": [
+        "episode/episode.mp3",
+        "script.json"
+      ],
+      "opts": {
+        "gates": {
+          "min_wpm": 0
+        },
+        "timeout": 30
+      }
+    },
+    {
+      "tool": "evaluate",
+      "args": [
+        "missing.wav",
+        "script.json"
+      ],
+      "opts": {},
+      "error": "missing.wav"
+    },
+    {
+      "tool": "check_series",
+      "args": [
+        [
+          "script.json",
+          "script.json"
+        ]
+      ],
+      "opts": {}
+    },
+    {
+      "tool": "check_series",
+      "args": [
+        [
+          {}
+        ]
+      ],
+      "opts": {},
+      "error": "title"
+    },
+    {
+      "tool": "assemble",
+      "args": [
+        [
+          "episode"
+        ],
+        "book.m4b"
+      ],
+      "opts": {
+        "title": "A book",
+        "music": "warm",
+        "speed": 1.1
+      }
+    },
+    {
+      "tool": "assemble",
+      "args": [
+        [
+          "episode"
+        ],
+        "book.wav"
+      ],
+      "opts": {},
+      "error": "unsupported book type"
+    },
+    {
+      "tool": "render",
+      "args": [
+        "script.json",
+        "episode"
+      ],
+      "opts": {
+        "gates": {
+          "min_wpm": 0
+        },
+        "max_takes": 1
+      }
+    },
+    {
+      "tool": "add_voice",
+      "args": [
+        {
+          "__vis_bytes__": "YQ=="
+        },
+        "New Ann"
+      ],
+      "opts": {
+        "transcript": "A sample.",
+        "language": "fr"
+      }
+    }
+  ]
+}

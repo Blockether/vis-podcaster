@@ -23,5 +23,5 @@ you can review an edit without the full episode. A render of an unchanged script
 result at once.
 
 The named voices (`stuart`, `caro`, `fabien`, `estelle` and others) are cloned from bundled clips
-with CC0-1.0 or CC-BY-4.0 licenses. `src/vis_podcaster/voices/voices.json` gives the source and the
+with CC0-1.0 or CC-BY-4.0 licenses. `babashka/backend/vis_podcaster/voices/voices.json` gives the source and the
 credit of each clip. Clone only a voice whose owner agrees.

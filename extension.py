@@ -17,9 +17,9 @@ from vis_podcaster import (
     SeriesReport,
     VoiceChoice,
     audio,
-    music,
     series,
 )
+from vis_podcaster.paths import workspace_music, workspace_value
 
 
 @dataclasses.dataclass(frozen=True)
@@ -134,20 +134,11 @@ def _series_activity(*, phase, result, **_):
 
 
 def _here(value):
-    """Resolve a relative path against the session workspace; keep JSON text, mappings and bytes."""
-    if isinstance(value, str) and not value.lstrip().startswith("{"):
-        path = Path(value).expanduser()
-        return str(path if path.is_absolute() else vis.context.workspace_root() / path)
-    return value
+    return workspace_value(value, vis.context.workspace_root)
 
 
 def _music(value):
-    """Resolve the files of a music argument against the session workspace; keep moods and other values."""
-    if isinstance(value, str) and value not in music.MOODS:
-        return _here(value)
-    if isinstance(value, dict):
-        return {k: _here(v) if k in ("theme", "sting") and isinstance(v, str) else v for k, v in value.items()}
-    return value
+    return workspace_music(value, vis.context.workspace_root)
 
 
 ext = vis.Extension(

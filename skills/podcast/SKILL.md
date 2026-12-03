@@ -9,6 +9,13 @@ The `podcast` tools turn a written dialogue into a mastered episode. Each line i
 checked by speech recognition and recorded again when the check fails. A second recognizer then
 judges the finished file against measurable quality gates.
 
+## Calls in Babashka
+
+The steps below show Python calls. In Babashka, use `(podcast/voices {:language "fr"})`,
+`(podcast/add-voice "clip.wav" "Ada" {:transcript "..."})`, `(podcast/check script)`, or
+`(podcast/render script "out/episode" {:force true})`. Read result fields by their JSON names,
+for example `(get result "quality")`.
+
 ## Steps
 
 1. Pick two voices that differ clearly, from [Best voices](#best-voices). Run
