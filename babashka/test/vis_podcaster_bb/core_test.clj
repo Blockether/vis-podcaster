@@ -11,13 +11,14 @@
 
 (def ^:private fixture (json/parse-string (slurp (io/resource "podcast-cases.json"))))
 (defn- declared-tools []
-  (load-file "extension.bb")
   (let [contract (json/parse-string (slurp "../vis-extension.json" :encoding "UTF-8") true)
-        ns-name (symbol (get-in contract [:implementations :babashka :ns]))]
+        [entry ns-name] (str/split (get-in contract [:implementations :babashka]) #"#" 2)]
+    (load-file (str "../" entry))
     (into {}
-          (for [{:keys [id handler] :as tool} (:tools contract)
+          (for [{:keys [namespace methods]} (:groups contract)
+                 {:keys [id] :as tool} methods
                 :let [id (str/replace id "_" "-")
-                      handler-var (ns-resolve ns-name (symbol (or handler id)))]]
+                      handler-var (ns-resolve (symbol ns-name) (symbol (str namespace "--" id)))]]
             [(keyword id) (assoc tool :fn handler-var)]))))
 
 (def ^:private tools

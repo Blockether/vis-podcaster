@@ -9,15 +9,12 @@ import math
 import re
 import shutil
 import subprocess
-import sys
-from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from blockether import vis
 from blockether.vis import _records
-from blockether.vis._declare import discover
 
 from vis_podcaster import audio, series
 from vis_podcaster.script import load_episode
@@ -388,15 +385,10 @@ def test_speed_makes_the_speech_faster_with_the_same_pitch(renders, tmp_path):
             assemble(renders, tmp_path / "bad.mp3", speed=bad)
 
 
-def test_loaded_assemble_returns_paths_as_text(tmp_path, monkeypatch):
+def test_loaded_assemble_returns_paths_as_text(tmp_path, monkeypatch, bound_entry):
     """The host encodes a tool result as data, so a `Path` in the book breaks the call."""
-    spec = spec_from_file_location("podcaster_extension", Path(__file__).resolve().parents[1] / "extension.py")
-    module = module_from_spec(spec)
-    # The record types resolve their annotations by module name, as a loaded extension does.
-    sys.modules["podcaster_extension"] = module
-    spec.loader.exec_module(module)
-    methods = discover(module).to_declaration()["symbols"][0]["methods"]
-    tool = next(method["fn"] for method in methods if method["name"] == "assemble")
+    _, tools = bound_entry
+    tool = tools["assemble"]
 
     out = tmp_path / "book.m4b"
     library = Book(

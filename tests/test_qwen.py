@@ -4,13 +4,11 @@ import math
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from blockether import vis
-from blockether.vis._declare import discover
 
 from vis_podcaster import Podcaster, Quality, Render, audio, qwen
 from vis_podcaster.qwen import CLONE_MODEL, ENGINE, MODEL, PRESETS, QwenSpeech
@@ -114,14 +112,9 @@ def test_bound_voice_changes_keep_the_engine_and_can_clear_the_transcript(monkey
         client.close()
 
 
-def test_loaded_render_publishes_episode_and_review_from_the_workspace(monkeypatch):
-    spec = spec_from_file_location("podcaster_extension", Path(__file__).resolve().parents[1] / "extension.py")
-    module = module_from_spec(spec)
-    # The record types resolve their annotations by module name, as a loaded extension does.
-    sys.modules["podcaster_extension"] = module
-    spec.loader.exec_module(module)
-    methods = discover(module).to_declaration()["symbols"][0]["methods"]
-    render = next(method["fn"] for method in methods if method["name"] == "render")
+def test_loaded_render_publishes_episode_and_review_from_the_workspace(monkeypatch, bound_entry):
+    _, tools = bound_entry
+    render = tools["render"]
 
     def render_files(self, script, out_dir, *, progress, **options):
         assert Path(script) == root / "script.json"

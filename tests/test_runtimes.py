@@ -6,15 +6,12 @@ import json
 import os
 import shutil
 import subprocess
-import sys
-from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from blockether import vis
 from blockether.vis import _records
-from blockether.vis._declare import discover
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
@@ -34,12 +31,8 @@ FIXTURE = json.loads((ROOT / "babashka/test/resources/podcast-cases.json").read_
 
 
 @pytest.fixture
-def entry(monkeypatch):
-    spec = spec_from_file_location("podcaster_extension", ROOT / "extension.py")
-    module = module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, spec.name, module)
-    spec.loader.exec_module(module)
-    return module
+def entry(bound_entry):
+    return bound_entry[0]
 
 
 def test_contract_schema():
@@ -52,14 +45,13 @@ def test_contract_schema():
     Draft202012Validator(schema, registry=registry).validate(CONTRACT)
 
 
-def test_contract_matches_python_declaration(entry):
-    python = discover(entry).to_declaration()["symbols"][0]["methods"]
-    tools = {tool["id"]: tool for tool in CONTRACT["tools"]}
-    assert {method["name"] for method in python} == tools.keys()
-    for method in python:
-        tool = tools[method["name"]]
-        signature = inspect.signature(method["fn"])
-        assert tool["doc"] == inspect.getdoc(method["fn"])
+def test_contract_matches_python_declaration(bound_entry):
+    _, python = bound_entry
+    tools = {tool["id"]: tool for tool in CONTRACT["groups"][0]["methods"]}
+    assert python.keys() == tools.keys()
+    for name, fn in python.items():
+        tool = tools[name]
+        signature = inspect.signature(fn)
         for param, spec in zip(signature.parameters.values(), tool["parameters"], strict=True):
             assert spec["name"] == param.name
             assert spec["required"] == (param.default is inspect.Parameter.empty)
@@ -148,7 +140,7 @@ def test_runtime_parity(tmp_path, monkeypatch, entry):
         # Give both runtimes a fresh render on the same path.
         shutil.rmtree(tmp_path / "episode")
     python = list(python_results(entry, tmp_path))
-    tools = {tool["id"]: tool for tool in CONTRACT["tools"]}
+    tools = {tool["id"]: tool for tool in CONTRACT["groups"][0]["methods"]}
     for case, py, bb in zip(FIXTURE["calls"], python, babashka, strict=True):
         if "error" in case:
             assert case["error"] in py["error"], (case, py)

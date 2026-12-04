@@ -141,57 +141,44 @@ def _music(value):
     return workspace_music(value, vis.context.workspace_root)
 
 
-ext = vis.Extension(
-    name="vis-podcaster",
-    version="0.4.1",
-    description="Produce two-host podcasts with Vis speech engines, ASR-verified takes and quality gates.",
-    alias="podcast",
-    prompt=(
-        "podcast: write a script, check it with podcast.check(script), then podcast.render(script, out_dir). "
-        "For a series: podcast.check_series(scripts), then podcast.assemble(render_dirs, 'book.m4b'). "
-        "podcast.assemble(..., music='warm') adds an original theme and stings, and speed=1.1 makes the speech "
-        "10% faster. Both also work on one render. "
-        "Read doc('vis-podcaster/podcast') before the first episode."
-    ),
-)
+PROMPT = """podcast: write a script, check it with podcast.check(script), then podcast.render(script, out_dir). For a series: podcast.check_series(scripts), then podcast.assemble(render_dirs, 'book.m4b'). podcast.assemble(..., music='warm') adds an original theme and stings, and speed=1.1 makes the speech 10% faster. Both also work on one render. Read doc('vis-podcaster/podcast') before the first episode."""
+
+ext = vis.Extension()
+
+
+@ext.callback("prompt")
+def _prompt(_env):
+    return PROMPT.strip()
 
 
 class VisPodcaster(Podcaster):
     """Two-host podcasts with Vis speech engines: voices, script checks, verified renders and quality gates."""
 
-    @ext.method(activity=vis.activity.Activity(label="List podcast voices", show_start=False, render=_voices_activity))
+    @ext.method(activity=vis.activity.Activity(render=_voices_activity))
     def voices(self, engine: str | None = None, *, language: str | None = "en") -> list[VoiceChoice]:
         return super().voices(engine, language=language)
 
-    @ext.method(activity=vis.activity.Activity(label="Add podcast voice", render=_voice_activity("Add podcast voice")))
+    @ext.method(activity=vis.activity.Activity(render=_voice_activity("Add podcast voice")))
     def add_voice(
         self, recording: str | bytes, name: str, *, transcript: str | None = None, language: str = "en"
     ) -> VoiceChoice:
         return super().add_voice(_here(recording), name, transcript=transcript, language=language)
 
-    @ext.method(
-        activity=vis.activity.Activity(
-            label="Update podcast voice", show_start=False, render=_voice_activity("Update podcast voice")
-        )
-    )
+    @ext.method(activity=vis.activity.Activity(render=_voice_activity("Update podcast voice")))
     def update_voice(
         self, voice_id: str, *, name: str | None = None, language: str | None = None, transcript: str | None = None
     ) -> VoiceChoice:
         return super().update_voice(voice_id, name=name, language=language, transcript=transcript)
 
-    @ext.method(
-        activity=vis.activity.Activity(
-            label="Remove podcast voice", show_start=False, render=_voice_activity("Remove podcast voice")
-        )
-    )
+    @ext.method(activity=vis.activity.Activity(render=_voice_activity("Remove podcast voice")))
     def remove_voice(self, voice_id: str) -> bool:
         return super().remove_voice(voice_id)
 
-    @ext.method(activity=vis.activity.Activity(label="Check podcast script", show_start=False, render=_check_activity))
+    @ext.method(activity=vis.activity.Activity(render=_check_activity))
     def check(self, script: str | dict) -> ScriptCheck:
         return super().check(_here(script))
 
-    @ext.method(activity=vis.activity.Activity(label="Render podcast", render=_render_activity))
+    @ext.method(activity=vis.activity.Activity(render=_render_activity))
     def render(
         self,
         script: str | dict,
@@ -225,17 +212,17 @@ class VisPodcaster(Podcaster):
         review = vis.Attachment.publish(result.review, label="Changes", audience="user") if result.review else None
         return dataclasses.replace(result, attachment_id=episode.id, review_attachment_id=review.id if review else None)
 
-    @ext.method(activity=vis.activity.Activity(label="Evaluate podcast", render=_evaluate_activity))
+    @ext.method(activity=vis.activity.Activity(render=_evaluate_activity))
     def evaluate(
         self, audio_file: str, script: str | dict, *, gates: Gates | None = None, timeout: float = 3600
     ) -> Quality:
         return super().evaluate(_here(audio_file), _here(script), gates=gates, timeout=timeout)
 
-    @ext.method(activity=vis.activity.Activity(label="Check podcast series", show_start=False, render=_series_activity))
+    @ext.method(activity=vis.activity.Activity(render=_series_activity))
     def check_series(self, scripts: list[str | dict]) -> SeriesReport:
         return series.check_series([_here(s) for s in scripts])
 
-    @ext.method(activity=vis.activity.Activity(label="Assemble audiobook", render=_assemble_activity))
+    @ext.method(activity=vis.activity.Activity(render=_assemble_activity))
     def assemble(
         self,
         renders: list[str],
@@ -272,10 +259,6 @@ class VisPodcaster(Podcaster):
 
 
 # The overrides only bind Activities; doc() shows the library contract.
-for _name in ("voices", "add_voice", "update_voice", "remove_voice", "check", "render", "evaluate"):
-    getattr(VisPodcaster, _name).__doc__ = getattr(Podcaster, _name).__doc__
-for _name in ("check_series", "assemble"):
-    getattr(VisPodcaster, _name).__doc__ = getattr(series, _name).__doc__
 
 
 ext.expose(VisPodcaster(QwenSpeech()), name="podcast")

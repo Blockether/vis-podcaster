@@ -24,3 +24,7 @@ pythonpath = ["babashka/backend"]
 src = ["babashka/backend"]
 line-length = 120
 target-version = "py312"
+
+[tool.uv.sources]
+# Replace this pin with the released vis-agent version after the next Vis release.
+vis-agent = { git = "https://github.com/Blockether/vis.git", rev = "e36d79cc367e6a0e820160d8ee27b3016085bf66", subdirectory = "packages/vis-agent" }
