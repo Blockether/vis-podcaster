@@ -1,1 +1,957 @@
-{"alias":"podcast","category":"workflows","contract_version":2,"description":"Produce two-host podcasts with Vis speech engines, ASR-verified takes and quality gates.","env":["VIS_PODCASTER_QWEN_PYTHON","VIS_PODCASTER_VOICES","VIS_PODCASTER_MLX_CACHE_GIB","VIS_PODCASTER_MLX_MEMORY_GIB"],"implementations":{"babashka":{"entry":"babashka\/extension.bb","ns":"vis-podcaster-bb.extension"},"python":{"entry":"extension.py"}},"name":"vis-podcaster","prompts":{"babashka":"podcast: Write a script and check it with (podcast\/check script). Then use (podcast\/render script out-dir). For a series, use (podcast\/check-series scripts), then (podcast\/assemble render-dirs \"book.m4b\" {:music \"warm\" :speed 1.1}). Music adds a theme and stings. Use :speed 1.1 to make the speech 10% faster. These options also work on one render. Read (doc \"vis-podcaster\/podcast\") before the first episode.","python":"podcast: write a script, check it with podcast.check(script), then podcast.render(script, out_dir). For a series: podcast.check_series(scripts), then podcast.assemble(render_dirs, 'book.m4b'). podcast.assemble(..., music='warm') adds an original theme and stings, and speed=1.1 makes the speech 10% faster. Both also work on one render. Read doc('vis-podcaster\/podcast') before the first episode."},"settings":[],"skills":[{"path":"skills\/podcast","settings":false}],"tools":[{"doc":"List the voices that hosts can use, by engine. `language` None keeps every language.\n\nAn engine that fails is left out. Raises RuntimeError when every engine fails.","handler":"voices","id":"voices","parameters":[{"default":null,"doc":"Limit results to this speech engine.","name":"engine","required":false,"type":["string","null"]},{"default":"en","doc":"Language code. For voices, null keeps every language.","name":"language","required":false,"type":["string","null"]}],"result":{"items":{"additionalProperties":false,"properties":{"engine":{"type":"string"},"id":{"type":"string"},"is_imported":{"type":"boolean"},"label":{"type":"string"},"language":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["id","label","engine","language","is_imported"],"type":"object"},"type":"array"}},{"doc":"Clone a voice from 3 to 30 seconds of one clean speaker.\n\nThe voice goes to the `qwen3-tts-mlx` library when MLX is available, else to `pocket-tts-local`.\n`transcript` is what the clip says and improves the clone. A voice with the same\nname is replaced. Use the returned `id` as a host `voice`.","handler":"add-voice","id":"add_voice","parameters":[{"doc":"Path or audio bytes from a recording of one speaker (3 to 30 seconds).","name":"recording","required":true,"type":["string","object"]},{"doc":"Label for the voice.","name":"name","required":true,"type":"string"},{"default":null,"doc":"Words in the recorded speech.","name":"transcript","required":false,"type":["string","null"]},{"default":"en","doc":"Language code. For voices, null keeps every language.","name":"language","required":false,"type":"string"}],"result":{"additionalProperties":false,"properties":{"engine":{"type":"string"},"id":{"type":"string"},"is_imported":{"type":"boolean"},"label":{"type":"string"},"language":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["id","label","engine","language","is_imported"],"type":"object"}},{"doc":"Change the label, language or clip transcript of a cloned voice. The id stays the same.\n\nNone keeps a value and \"\" removes it. Raises GatewayError 404 for an unknown voice.","handler":"update-voice","id":"update_voice","parameters":[{"doc":"ID of the added voice.","name":"voice_id","required":true,"type":"string"},{"default":null,"doc":"Label for the voice.","name":"name","required":false,"type":["string","null"]},{"default":null,"doc":"Language code. For voices, null keeps every language.","name":"language","required":false,"type":["string","null"]},{"default":null,"doc":"Words in the recorded speech.","name":"transcript","required":false,"type":["string","null"]}],"result":{"additionalProperties":false,"properties":{"engine":{"type":"string"},"id":{"type":"string"},"is_imported":{"type":"boolean"},"label":{"type":"string"},"language":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["id","label","engine","language","is_imported"],"type":"object"}},{"doc":"Delete a cloned voice. Return False when it does not exist.","handler":"remove-voice","id":"remove_voice","parameters":[{"doc":"ID of the added voice.","name":"voice_id","required":true,"type":"string"}],"result":{"type":"boolean"}},{"doc":"Validate a script and its voices without speaking. Read every issue before you render.","handler":"check","id":"check","parameters":[{"doc":"Episode object, JSON text, or path to an episode script. For evaluate, plain reference text is also accepted.","name":"script","required":true,"type":["string","object"]}],"result":{"additionalProperties":false,"properties":{"errors":{"items":{"additionalProperties":false,"properties":{"message":{"type":"string"},"severity":{"enum":["error","warning"]},"where":{"type":"string"}},"required":["severity","where","message"],"type":"object"},"type":"array"},"is_ready":{"type":"boolean"},"issues":{"items":{"additionalProperties":false,"properties":{"message":{"type":"string"},"severity":{"enum":["error","warning"]},"where":{"type":"string"}},"required":["severity","where","message"],"type":"object"},"type":"array"},"minutes":{"type":"number"},"voices":{"additionalProperties":{"type":"string"},"type":"object"},"words":{"type":"integer"}},"required":["is_ready","issues","words","minutes","voices","errors"],"type":"object"}},{"doc":"Speak every line, verify it with ASR, retake failed lines, then master and evaluate.\n\nEach line gets up to `max_takes` seeds until its WER is at most `max_wer` and its pace is\nplausible; else the best take stays and the line is listed in `unverified`. Takes are cached\nin `out_dir\/takes` and judge parts in `out_dir\/judge`, so a second render speaks and judges\nonly changed lines. A render with the same script, voices, settings and code, whose takes are\nall in the cache, returns the earlier result at once. `force=True` renders again from the\ncached takes and lets the judge hear every part again. Writes `episode.mp3`, `episode.vtt` with\nspeaker tags and `manifest.json`. When the directory has an earlier render, `changes.mp3`\nholds only the lines whose audio changed. `progress(done, total, message)` hears each line.\nRaises ScriptError for an invalid script or a missing voice.","handler":"render","id":"render","parameters":[{"doc":"Episode object, JSON text, or path to an episode script. For evaluate, plain reference text is also accepted.","name":"script","required":true,"type":["string","object"]},{"doc":"Directory for the episode and its cache.","name":"out_dir","required":true,"type":"string"},{"default":3,"doc":"Maximum number of speech takes per line.","name":"max_takes","required":false,"type":"integer"},{"default":0.08,"doc":"Maximum word error rate for a line.","name":"max_wer","required":false,"type":"number"},{"default":null,"doc":"Override named quality thresholds; null uses the defaults.","name":"gates","required":false,"type":["object","null"]},{"default":false,"doc":"Master again and run the judge again, but keep cached takes.","name":"force","required":false,"type":"boolean"}],"result":{"additionalProperties":false,"properties":{"attachment_id":{"anyOf":[{"type":"string"},{"type":"null"}]},"audio":{"type":"string"},"changed":{"items":{"type":"integer"},"type":"array"},"is_skipped":{"type":"boolean"},"manifest":{"type":"string"},"quality":{"additionalProperties":false,"properties":{"clipped_samples":{"type":"integer"},"fact_recall":{"type":"number"},"facts":{"items":{"additionalProperties":false,"properties":{"end":{"anyOf":[{"type":"number"},{"type":"null"}]},"fact":{"type":"string"},"heard_by":{"items":{"type":"string"},"type":"array"},"is_heard":{"type":"boolean"},"judge_heard":{"type":"string"},"line":{"anyOf":[{"type":"integer"},{"type":"null"}]},"start":{"anyOf":[{"type":"number"},{"type":"null"}]},"take_heard":{"type":"string"}},"required":["fact","heard_by","line","start","end","judge_heard","take_heard","is_heard"],"type":"object"},"type":"array"},"facts_heard":{"type":"integer"},"facts_total":{"type":"integer"},"failures":{"items":{"type":"string"},"type":"array"},"is_passed":{"type":"boolean"},"long_pauses":{"type":"integer"},"longest_pause":{"type":"number"},"lra":{"type":"number"},"lufs":{"type":"number"},"missing_facts":{"items":{"type":"string"},"type":"array"},"parts":{"items":{"additionalProperties":false,"properties":{"end":{"type":"number"},"errors":{"type":"integer"},"first_line":{"type":"integer"},"heard":{"type":"string"},"is_cached":{"type":"boolean"},"last_line":{"type":"integer"},"reference_words":{"type":"integer"},"start":{"type":"number"},"wer":{"type":"number"}},"required":["first_line","last_line","start","end","heard","reference_words","errors","wer","is_cached"],"type":"object"},"type":"array"},"reference_words":{"type":"integer"},"seconds":{"type":"number"},"transcript":{"type":"string"},"true_peak":{"type":"number"},"wer":{"type":"number"},"words_per_minute":{"type":"number"}},"required":["wer","reference_words","facts_heard","facts_total","missing_facts","lufs","true_peak","lra","seconds","words_per_minute","longest_pause","long_pauses","clipped_samples","failures","transcript","facts","parts","is_passed","fact_recall"],"type":"object"},"render_seconds":{"type":"number"},"retakes":{"type":"integer"},"review":{"anyOf":[{"type":"string"},{"type":"null"}]},"review_attachment_id":{"anyOf":[{"type":"string"},{"type":"null"}]},"takes":{"items":{"additionalProperties":false,"properties":{"attempts":{"type":"integer"},"end":{"type":"number"},"engine":{"type":"string"},"heard":{"type":"string"},"heard_by":{"type":"string"},"is_cached":{"type":"boolean"},"is_verified":{"type":"boolean"},"key":{"type":"string"},"line":{"type":"integer"},"pace":{"type":"number"},"problem":{"type":"string"},"seed":{"type":"integer"},"speaker":{"type":"string"},"start":{"type":"number"},"text":{"type":"string"},"voice":{"type":"string"},"wer":{"type":"number"}},"required":["line","speaker","text","engine","voice","seed","attempts","wer","heard","start","end","is_verified","is_cached","pace","heard_by","key","problem"],"type":"object"},"type":"array"},"transcript":{"type":"string"},"unverified":{"items":{"type":"integer"},"type":"array"}},"required":["audio","transcript","manifest","takes","retakes","unverified","render_seconds","quality","attachment_id","review_attachment_id","changed","review","is_skipped"],"type":"object"}},{"doc":"Measure finished audio from any producer against its script, and list the failed gates.\n\n`script` is an episode or the plain reference text. The judge engine transcribes the file in\nparts of at most one minute, cut in pauses: its cost grows faster than the length. WER takes\nthe better of the written and the spoken form. Facts allow ASR spelling variants of names.","handler":"evaluate","id":"evaluate","parameters":[{"doc":"Path to the audio to measure.","name":"audio_file","required":true,"type":"string"},{"doc":"Episode object, JSON text, or path to an episode script. For evaluate, plain reference text is also accepted.","name":"script","required":true,"type":["string","object"]},{"default":null,"doc":"Override named quality thresholds; null uses the defaults.","name":"gates","required":false,"type":["object","null"]},{"default":3600,"doc":"Time limit in seconds.","name":"timeout","required":false,"type":"number"}],"result":{"additionalProperties":false,"properties":{"clipped_samples":{"type":"integer"},"fact_recall":{"type":"number"},"facts":{"items":{"additionalProperties":false,"properties":{"end":{"anyOf":[{"type":"number"},{"type":"null"}]},"fact":{"type":"string"},"heard_by":{"items":{"type":"string"},"type":"array"},"is_heard":{"type":"boolean"},"judge_heard":{"type":"string"},"line":{"anyOf":[{"type":"integer"},{"type":"null"}]},"start":{"anyOf":[{"type":"number"},{"type":"null"}]},"take_heard":{"type":"string"}},"required":["fact","heard_by","line","start","end","judge_heard","take_heard","is_heard"],"type":"object"},"type":"array"},"facts_heard":{"type":"integer"},"facts_total":{"type":"integer"},"failures":{"items":{"type":"string"},"type":"array"},"is_passed":{"type":"boolean"},"long_pauses":{"type":"integer"},"longest_pause":{"type":"number"},"lra":{"type":"number"},"lufs":{"type":"number"},"missing_facts":{"items":{"type":"string"},"type":"array"},"parts":{"items":{"additionalProperties":false,"properties":{"end":{"type":"number"},"errors":{"type":"integer"},"first_line":{"type":"integer"},"heard":{"type":"string"},"is_cached":{"type":"boolean"},"last_line":{"type":"integer"},"reference_words":{"type":"integer"},"start":{"type":"number"},"wer":{"type":"number"}},"required":["first_line","last_line","start","end","heard","reference_words","errors","wer","is_cached"],"type":"object"},"type":"array"},"reference_words":{"type":"integer"},"seconds":{"type":"number"},"transcript":{"type":"string"},"true_peak":{"type":"number"},"wer":{"type":"number"},"words_per_minute":{"type":"number"}},"required":["wer","reference_words","facts_heard","facts_total","missing_facts","lufs","true_peak","lra","seconds","words_per_minute","longest_pause","long_pauses","clipped_samples","failures","transcript","facts","parts","is_passed","fact_recall"],"type":"object"}},{"doc":"Check the scripts of one series together, in order.\n\nEach item is an Episode, a mapping, a script path or JSON text. Reports episodes that open or close with the same four or\nmore normalized words, a written form that episodes pronounce differently, and a written form that\none episode pronounces while another episode uses it without a pronunciation.","handler":"check-series","id":"check_series","parameters":[{"doc":"Episode objects, JSON text or script paths in series order.","name":"scripts","required":true,"type":"array"}],"result":{"additionalProperties":false,"properties":{"is_passed":{"type":"boolean"},"issues":{"items":{"additionalProperties":false,"properties":{"episodes":{"items":{"type":"string"},"type":"array"},"kind":{"enum":["opener","closer","pronunciation_conflict","pronunciation_missing"]},"message":{"type":"string"}},"required":["kind","episodes","message"],"type":"object"},"type":"array"}},"required":["issues","is_passed"],"type":"object"}},{"doc":"Join chapter renders, in order, into one audiobook file with chapter marks.\n\nEach item of `renders` is a render folder, its `manifest.json` or a `Render`; the manifest `title` is the chapter\ntitle, and the `show` of the first manifest `script` is the default book `title`. Each chapter's\n`episode-raw.wav` is mastered to `lufs` alone, so every chapter has the same loudness. `gap` seconds\nof silence go between chapters; the gap belongs to the chapter before it.\nThe suffix of `out_file` selects the format: `.mp3` (96 kbit\/s, ID3v2.3 chapters) or `.m4b`\/`.m4a`\n(AAC 80 kbit\/s, chapters, faststart). Also writes `<name>.vtt`, with all cues on the book timeline and\none `NOTE` per chapter, and `<name>.chapters.md`. `timeout` limits the final encoding in seconds.\n`titles` gives one chapter title for each render, in place of the manifest titles.\n`music` adds music: a mood from `music.MOODS` composes an original theme and sting with the book title as\nthe seed, a file path is a theme, and a `music.Music` or a mapping of its fields gives your own files and\nlevels. The theme opens the book and stays quietly under the first words; the sting plays in each gap, and\nthe gap grows to fit it; the theme closes the book. The first chapter mark starts at zero and the last one\nincludes the closing theme; the cues move with the music.\n`speed` changes the tempo of the speech but not its pitch: 1.1 is 10 percent faster. The music keeps its\ntempo, and the cues move with the speech.\nThe same input gives the same files. Raise ValueError for a bad argument or a render that is not complete,\nand FileNotFoundError that names the chapter for a missing manifest or raw mix.","handler":"assemble","id":"assemble","parameters":[{"doc":"Render folders or manifest paths in chapter order.","name":"renders","required":true,"type":"array"},{"doc":"Path to the MP3, M4B or M4A book.","name":"out_file","required":true,"type":"string"},{"default":1.6,"doc":"Seconds of silence between chapters.","name":"gap","required":false,"type":"number"},{"default":-16.0,"doc":"Target chapter loudness in LUFS.","name":"lufs","required":false,"type":"number"},{"default":null,"doc":"Book title. Null uses the show name from the first render.","name":"title","required":false,"type":["string","null"]},{"default":null,"doc":"Book artist. Null omits it.","name":"artist","required":false,"type":["string","null"]},{"default":null,"doc":"One custom title per chapter.","name":"titles","required":false,"type":["array","null"]},{"default":null,"doc":"Mood, theme file, or map with theme and sting files and levels.","name":"music","required":false,"type":["string","object","null"]},{"default":1.0,"doc":"Playback tempo multiplier for speech.","name":"speed","required":false,"type":"number"},{"default":1800,"doc":"Time limit in seconds.","name":"timeout","required":false,"type":"number"}],"result":{"additionalProperties":false,"properties":{"audio":{"type":"string"},"chapters":{"items":{"additionalProperties":false,"properties":{"end":{"type":"number"},"source":{"type":"string"},"start":{"type":"number"},"title":{"type":"string"}},"required":["title","start","end","source"],"type":"object"},"type":"array"},"loudness":{"additionalProperties":false,"properties":{"lra":{"type":"number"},"lufs":{"type":"number"},"true_peak":{"type":"number"}},"required":["lufs","true_peak","lra"],"type":"object"},"seconds":{"type":"number"},"transcript":{"type":"string"}},"required":["audio","transcript","chapters","seconds","loudness"],"type":"object"}}],"version":"0.4.1"}
+{
+  "contract_version": 2,
+  "name": "vis-podcaster",
+  "version": "0.4.1",
+  "description": "Produce two-host podcasts with Vis speech engines, ASR-verified takes and quality gates.",
+  "category": "workflows",
+  "alias": "podcast",
+  "prompts": {
+    "babashka": "podcast: Write a script and check it with (podcast/check script). Then use (podcast/render script out-dir). For a series, use (podcast/check-series scripts), then (podcast/assemble render-dirs \"book.m4b\" {:music \"warm\" :speed 1.1}). Music adds a theme and stings. Use :speed 1.1 to make the speech 10% faster. These options also work on one render. Read (doc \"vis-podcaster/podcast\") before the first episode.",
+    "python": "podcast: write a script, check it with podcast.check(script), then podcast.render(script, out_dir). For a series: podcast.check_series(scripts), then podcast.assemble(render_dirs, 'book.m4b'). podcast.assemble(..., music='warm') adds an original theme and stings, and speed=1.1 makes the speech 10% faster. Both also work on one render. Read doc('vis-podcaster/podcast') before the first episode."
+  },
+  "settings": [],
+  "env": [
+    "VIS_PODCASTER_QWEN_PYTHON",
+    "VIS_PODCASTER_VOICES",
+    "VIS_PODCASTER_MLX_CACHE_GIB",
+    "VIS_PODCASTER_MLX_MEMORY_GIB"
+  ],
+  "skills": [
+    {
+      "path": "skills/podcast",
+      "settings": false
+    }
+  ],
+  "tools": [
+    {
+      "doc": "List the voices that hosts can use, by engine. `language` None keeps every language.\n\nAn engine that fails is left out. Raises RuntimeError when every engine fails.",
+      "id": "voices",
+      "parameters": [
+        {
+          "default": null,
+          "doc": "Limit results to this speech engine.",
+          "name": "engine",
+          "required": false,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        {
+          "default": "en",
+          "doc": "Language code. For voices, null keeps every language.",
+          "name": "language",
+          "required": false,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      ],
+      "result": {
+        "items": {
+          "$ref": "#/$defs/voice"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "doc": "Clone a voice from 3 to 30 seconds of one clean speaker.\n\nThe voice goes to the `qwen3-tts-mlx` library when MLX is available, else to `pocket-tts-local`.\n`transcript` is what the clip says and improves the clone. A voice with the same\nname is replaced. Use the returned `id` as a host `voice`.",
+      "id": "add_voice",
+      "parameters": [
+        {
+          "doc": "Path or audio bytes from a recording of one speaker (3 to 30 seconds).",
+          "name": "recording",
+          "required": true,
+          "type": [
+            "string",
+            "object"
+          ]
+        },
+        {
+          "doc": "Label for the voice.",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "default": null,
+          "doc": "Words in the recorded speech.",
+          "name": "transcript",
+          "required": false,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        {
+          "default": "en",
+          "doc": "Language code. For voices, null keeps every language.",
+          "name": "language",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/voice"
+      }
+    },
+    {
+      "doc": "Change the label, language or clip transcript of a cloned voice. The id stays the same.\n\nNone keeps a value and \"\" removes it. Raises GatewayError 404 for an unknown voice.",
+      "id": "update_voice",
+      "parameters": [
+        {
+          "doc": "ID of the added voice.",
+          "name": "voice_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "default": null,
+          "doc": "Label for the voice.",
+          "name": "name",
+          "required": false,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        {
+          "default": null,
+          "doc": "Language code. For voices, null keeps every language.",
+          "name": "language",
+          "required": false,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        {
+          "default": null,
+          "doc": "Words in the recorded speech.",
+          "name": "transcript",
+          "required": false,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/voice"
+      }
+    },
+    {
+      "doc": "Delete a cloned voice. Return False when it does not exist.",
+      "id": "remove_voice",
+      "parameters": [
+        {
+          "doc": "ID of the added voice.",
+          "name": "voice_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "result": {
+        "type": "boolean"
+      }
+    },
+    {
+      "doc": "Validate a script and its voices without speaking. Read every issue before you render.",
+      "id": "check",
+      "parameters": [
+        {
+          "doc": "Episode object, JSON text, or path to an episode script. For evaluate, plain reference text is also accepted.",
+          "name": "script",
+          "required": true,
+          "type": [
+            "string",
+            "object"
+          ]
+        }
+      ],
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/$defs/issue"
+            },
+            "type": "array"
+          },
+          "is_ready": {
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/$defs/issue"
+            },
+            "type": "array"
+          },
+          "minutes": {
+            "type": "number"
+          },
+          "voices": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "words": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "is_ready",
+          "issues",
+          "words",
+          "minutes",
+          "voices",
+          "errors"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "doc": "Speak every line, verify it with ASR, retake failed lines, then master and evaluate.\n\nEach line gets up to `max_takes` seeds until its WER is at most `max_wer` and its pace is\nplausible; else the best take stays and the line is listed in `unverified`. Takes are cached\nin `out_dir/takes` and judge parts in `out_dir/judge`, so a second render speaks and judges\nonly changed lines. A render with the same script, voices, settings and code, whose takes are\nall in the cache, returns the earlier result at once. `force=True` renders again from the\ncached takes and lets the judge hear every part again. Writes `episode.mp3`, `episode.vtt` with\nspeaker tags and `manifest.json`. When the directory has an earlier render, `changes.mp3`\nholds only the lines whose audio changed. `progress(done, total, message)` hears each line.\nRaises ScriptError for an invalid script or a missing voice.",
+      "id": "render",
+      "parameters": [
+        {
+          "doc": "Episode object, JSON text, or path to an episode script. For evaluate, plain reference text is also accepted.",
+          "name": "script",
+          "required": true,
+          "type": [
+            "string",
+            "object"
+          ]
+        },
+        {
+          "doc": "Directory for the episode and its cache.",
+          "name": "out_dir",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "default": 3,
+          "doc": "Maximum number of speech takes per line.",
+          "name": "max_takes",
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "default": 0.08,
+          "doc": "Maximum word error rate for a line.",
+          "name": "max_wer",
+          "required": false,
+          "type": "number"
+        },
+        {
+          "default": null,
+          "doc": "Override named quality thresholds; null uses the defaults.",
+          "name": "gates",
+          "required": false,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        {
+          "default": false,
+          "doc": "Master again and run the judge again, but keep cached takes.",
+          "name": "force",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "attachment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audio": {
+            "type": "string"
+          },
+          "changed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "is_skipped": {
+            "type": "boolean"
+          },
+          "manifest": {
+            "type": "string"
+          },
+          "quality": {
+            "$ref": "#/$defs/quality"
+          },
+          "render_seconds": {
+            "type": "number"
+          },
+          "retakes": {
+            "type": "integer"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review_attachment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "takes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attempts": {
+                  "type": "integer"
+                },
+                "end": {
+                  "type": "number"
+                },
+                "engine": {
+                  "type": "string"
+                },
+                "heard": {
+                  "type": "string"
+                },
+                "heard_by": {
+                  "type": "string"
+                },
+                "is_cached": {
+                  "type": "boolean"
+                },
+                "is_verified": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "pace": {
+                  "type": "number"
+                },
+                "problem": {
+                  "type": "string"
+                },
+                "seed": {
+                  "type": "integer"
+                },
+                "speaker": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "voice": {
+                  "type": "string"
+                },
+                "wer": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "line",
+                "speaker",
+                "text",
+                "engine",
+                "voice",
+                "seed",
+                "attempts",
+                "wer",
+                "heard",
+                "start",
+                "end",
+                "is_verified",
+                "is_cached",
+                "pace",
+                "heard_by",
+                "key",
+                "problem"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "transcript": {
+            "type": "string"
+          },
+          "unverified": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "audio",
+          "transcript",
+          "manifest",
+          "takes",
+          "retakes",
+          "unverified",
+          "render_seconds",
+          "quality",
+          "attachment_id",
+          "review_attachment_id",
+          "changed",
+          "review",
+          "is_skipped"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "doc": "Measure finished audio from any producer against its script, and list the failed gates.\n\n`script` is an episode or the plain reference text. The judge engine transcribes the file in\nparts of at most one minute, cut in pauses: its cost grows faster than the length. WER takes\nthe better of the written and the spoken form. Facts allow ASR spelling variants of names.",
+      "id": "evaluate",
+      "parameters": [
+        {
+          "doc": "Path to the audio to measure.",
+          "name": "audio_file",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "doc": "Episode object, JSON text, or path to an episode script. For evaluate, plain reference text is also accepted.",
+          "name": "script",
+          "required": true,
+          "type": [
+            "string",
+            "object"
+          ]
+        },
+        {
+          "default": null,
+          "doc": "Override named quality thresholds; null uses the defaults.",
+          "name": "gates",
+          "required": false,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        {
+          "default": 3600,
+          "doc": "Time limit in seconds.",
+          "name": "timeout",
+          "required": false,
+          "type": "number"
+        }
+      ],
+      "result": {
+        "$ref": "#/$defs/quality"
+      }
+    },
+    {
+      "doc": "Check the scripts of one series together, in order.\n\nEach item is an Episode, a mapping, a script path or JSON text. Reports episodes that open or close with the same four or\nmore normalized words, a written form that episodes pronounce differently, and a written form that\none episode pronounces while another episode uses it without a pronunciation.",
+      "id": "check_series",
+      "parameters": [
+        {
+          "doc": "Episode objects, JSON text or script paths in series order.",
+          "name": "scripts",
+          "required": true,
+          "type": "array"
+        }
+      ],
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "is_passed": {
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "episodes": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "kind": {
+                  "enum": [
+                    "opener",
+                    "closer",
+                    "pronunciation_conflict",
+                    "pronunciation_missing"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "episodes",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "issues",
+          "is_passed"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "doc": "Join chapter renders, in order, into one audiobook file with chapter marks.\n\nEach item of `renders` is a render folder, its `manifest.json` or a `Render`; the manifest `title` is the chapter\ntitle, and the `show` of the first manifest `script` is the default book `title`. Each chapter's\n`episode-raw.wav` is mastered to `lufs` alone, so every chapter has the same loudness. `gap` seconds\nof silence go between chapters; the gap belongs to the chapter before it.\nThe suffix of `out_file` selects the format: `.mp3` (96 kbit/s, ID3v2.3 chapters) or `.m4b`/`.m4a`\n(AAC 80 kbit/s, chapters, faststart). Also writes `<name>.vtt`, with all cues on the book timeline and\none `NOTE` per chapter, and `<name>.chapters.md`. `timeout` limits the final encoding in seconds.\n`titles` gives one chapter title for each render, in place of the manifest titles.\n`music` adds music: a mood from `music.MOODS` composes an original theme and sting with the book title as\nthe seed, a file path is a theme, and a `music.Music` or a mapping of its fields gives your own files and\nlevels. The theme opens the book and stays quietly under the first words; the sting plays in each gap, and\nthe gap grows to fit it; the theme closes the book. The first chapter mark starts at zero and the last one\nincludes the closing theme; the cues move with the music.\n`speed` changes the tempo of the speech but not its pitch: 1.1 is 10 percent faster. The music keeps its\ntempo, and the cues move with the speech.\nThe same input gives the same files. Raise ValueError for a bad argument or a render that is not complete,\nand FileNotFoundError that names the chapter for a missing manifest or raw mix.",
+      "id": "assemble",
+      "parameters": [
+        {
+          "doc": "Render folders or manifest paths in chapter order.",
+          "name": "renders",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "doc": "Path to the MP3, M4B or M4A book.",
+          "name": "out_file",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "default": 1.6,
+          "doc": "Seconds of silence between chapters.",
+          "name": "gap",
+          "required": false,
+          "type": "number"
+        },
+        {
+          "default": -16.0,
+          "doc": "Target chapter loudness in LUFS.",
+          "name": "lufs",
+          "required": false,
+          "type": "number"
+        },
+        {
+          "default": null,
+          "doc": "Book title. Null uses the show name from the first render.",
+          "name": "title",
+          "required": false,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        {
+          "default": null,
+          "doc": "Book artist. Null omits it.",
+          "name": "artist",
+          "required": false,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        {
+          "default": null,
+          "doc": "One custom title per chapter.",
+          "name": "titles",
+          "required": false,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        {
+          "default": null,
+          "doc": "Mood, theme file, or map with theme and sting files and levels.",
+          "name": "music",
+          "required": false,
+          "type": [
+            "string",
+            "object",
+            "null"
+          ]
+        },
+        {
+          "default": 1.0,
+          "doc": "Playback tempo multiplier for speech.",
+          "name": "speed",
+          "required": false,
+          "type": "number"
+        },
+        {
+          "default": 1800,
+          "doc": "Time limit in seconds.",
+          "name": "timeout",
+          "required": false,
+          "type": "number"
+        }
+      ],
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "type": "string"
+          },
+          "chapters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "type": "number"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "start",
+                "end",
+                "source"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "loudness": {
+            "additionalProperties": false,
+            "properties": {
+              "lra": {
+                "type": "number"
+              },
+              "lufs": {
+                "type": "number"
+              },
+              "true_peak": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "lufs",
+              "true_peak",
+              "lra"
+            ],
+            "type": "object"
+          },
+          "seconds": {
+            "type": "number"
+          },
+          "transcript": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "audio",
+          "transcript",
+          "chapters",
+          "seconds",
+          "loudness"
+        ],
+        "type": "object"
+      }
+    }
+  ],
+  "$defs": {
+    "voice": {
+      "additionalProperties": false,
+      "properties": {
+        "engine": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_imported": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "engine",
+        "language",
+        "is_imported"
+      ],
+      "type": "object"
+    },
+    "issue": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "where": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "severity",
+        "where",
+        "message"
+      ],
+      "type": "object"
+    },
+    "quality": {
+      "additionalProperties": false,
+      "properties": {
+        "clipped_samples": {
+          "type": "integer"
+        },
+        "fact_recall": {
+          "type": "number"
+        },
+        "facts": {
+          "items": {
+            "$ref": "#/$defs/fact"
+          },
+          "type": "array"
+        },
+        "facts_heard": {
+          "type": "integer"
+        },
+        "facts_total": {
+          "type": "integer"
+        },
+        "failures": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "is_passed": {
+          "type": "boolean"
+        },
+        "long_pauses": {
+          "type": "integer"
+        },
+        "longest_pause": {
+          "type": "number"
+        },
+        "lra": {
+          "type": "number"
+        },
+        "lufs": {
+          "type": "number"
+        },
+        "missing_facts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/part"
+          },
+          "type": "array"
+        },
+        "reference_words": {
+          "type": "integer"
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "transcript": {
+          "type": "string"
+        },
+        "true_peak": {
+          "type": "number"
+        },
+        "wer": {
+          "type": "number"
+        },
+        "words_per_minute": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "wer",
+        "reference_words",
+        "facts_heard",
+        "facts_total",
+        "missing_facts",
+        "lufs",
+        "true_peak",
+        "lra",
+        "seconds",
+        "words_per_minute",
+        "longest_pause",
+        "long_pauses",
+        "clipped_samples",
+        "failures",
+        "transcript",
+        "facts",
+        "parts",
+        "is_passed",
+        "fact_recall"
+      ],
+      "type": "object"
+    },
+    "fact": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fact": {
+          "type": "string"
+        },
+        "heard_by": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "is_heard": {
+          "type": "boolean"
+        },
+        "judge_heard": {
+          "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "take_heard": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fact",
+        "heard_by",
+        "line",
+        "start",
+        "end",
+        "judge_heard",
+        "take_heard",
+        "is_heard"
+      ],
+      "type": "object"
+    },
+    "part": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "type": "number"
+        },
+        "errors": {
+          "type": "integer"
+        },
+        "first_line": {
+          "type": "integer"
+        },
+        "heard": {
+          "type": "string"
+        },
+        "is_cached": {
+          "type": "boolean"
+        },
+        "last_line": {
+          "type": "integer"
+        },
+        "reference_words": {
+          "type": "integer"
+        },
+        "start": {
+          "type": "number"
+        },
+        "wer": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "first_line",
+        "last_line",
+        "start",
+        "end",
+        "heard",
+        "reference_words",
+        "errors",
+        "wer",
+        "is_cached"
+      ],
+      "type": "object"
+    }
+  },
+  "implementations": {
+    "babashka": {
+      "entry": "babashka/extension.bb",
+      "ns": "vis-podcaster-bb.extension"
+    },
+    "python": {
+      "entry": "extension.py"
+    }
+  }
+}

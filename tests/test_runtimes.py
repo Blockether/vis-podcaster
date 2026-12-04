@@ -23,6 +23,13 @@ from vis_podcaster.qwen import Voice
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = json.loads((ROOT / "vis-extension.json").read_text())
+
+
+def package_result(result):
+    """Give the result validator the package definitions."""
+    return {**result, "$defs": CONTRACT["$defs"]}
+
+
 FIXTURE = json.loads((ROOT / "babashka/test/resources/podcast-cases.json").read_text())
 
 
@@ -58,7 +65,7 @@ def test_contract_matches_python_declaration(entry):
             assert spec["required"] == (param.default is inspect.Parameter.empty)
             if not spec["required"]:
                 assert spec["default"] == param.default
-        Draft202012Validator.check_schema(tool["result"])
+        Draft202012Validator.check_schema(package_result(tool["result"]))
 
 
 def plain(value):
@@ -148,7 +155,7 @@ def test_runtime_parity(tmp_path, monkeypatch, entry):
             assert py == bb, case
             continue
         for result in (py, bb):
-            Draft202012Validator(tools[case["tool"]]["result"]).validate(result["value"])
+            Draft202012Validator(package_result(tools[case["tool"]]["result"])).validate(result["value"])
         if case["tool"] == "render":
             # Time spent computing the audio is machine-dependent; all other fields must match.
             py["value"].pop("render_seconds")
