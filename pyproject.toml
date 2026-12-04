@@ -26,5 +26,5 @@ line-length = 120
 target-version = "py312"
 
 [tool.uv.sources]
-# Replace this pin with the released vis-agent version after the next Vis release.
-vis-agent = { git = "https://github.com/Blockether/vis.git", rev = "e36d79cc367e6a0e820160d8ee27b3016085bf66", subdirectory = "packages/vis-agent" }
+# Use the released vis-agent version after the next runtime release.
+vis-agent = { git = "https://github.com/Blockether/vis-python-runtime", rev = "25dbaee861e30f02c549b06cbe002e23fdcd00bb", subdirectory = "sdk" }
