@@ -11,9 +11,7 @@
 
 (def ^:private fixture (json/parse-string (slurp (io/resource "podcast-cases.json"))))
 (def ^:private tools
-  {"voices" podcast/voices "add_voice" podcast/add-voice "update_voice" podcast/update-voice
-   "remove_voice" podcast/remove-voice "check" podcast/check "render" podcast/render
-   "evaluate" podcast/evaluate "check_series" podcast/check-series "assemble" podcast/assemble})
+  (into {} (map (juxt :id identity)) (get-in (load-file "extension.bb") [:vis/extension :tools])))
 
 (defn- voice [id label language imported]
   {"id" id "label" label "language" language "is_imported" imported})
@@ -50,11 +48,11 @@
                 {"id" (:label payload)})))
 
 (defn- call-tool [{:strs [tool args opts]}]
-  (let [opts (update-keys opts #(keyword (str/replace % "_" "-")))
-        parameters (cond-> args
-                     (not (#{"remove_voice" "check" "check_series"} tool)) (conj opts))]
+  (let [{:keys [fn parameters]} (get tools (keyword (str/replace tool "_" "-")))
+        opts (update-keys opts #(keyword (str/replace % "_" "-")))
+        values (cond-> args (some (complement :required) parameters) (conj opts))]
     (try
-      {"value" (apply (get tools tool) parameters)}
+      {"value" (apply fn values)}
       (catch Exception e {"error" (ex-message e)}))))
 
 (defn- prepare! [workspace]
