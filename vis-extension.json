@@ -6,12 +6,14 @@
   "category": "workflows",
   "alias": "podcast",
   "settings": [],
-  "env": [
-    "VIS_PODCASTER_QWEN_PYTHON",
-    "VIS_PODCASTER_VOICES",
-    "VIS_PODCASTER_MLX_CACHE_GIB",
-    "VIS_PODCASTER_MLX_MEMORY_GIB"
-  ],
+  "permissions": {
+    "env": [
+      "VIS_PODCASTER_QWEN_PYTHON",
+      "VIS_PODCASTER_VOICES",
+      "VIS_PODCASTER_MLX_CACHE_GIB",
+      "VIS_PODCASTER_MLX_MEMORY_GIB"
+    ]
+  },
   "skills": [
     {
       "path": "skills/podcast",
