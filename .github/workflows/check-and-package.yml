@@ -25,6 +25,8 @@ jobs:
         run: cargo fmt --check
       - name: Lint
         run: cargo clippy --locked --all-targets -j2 -- -D warnings
+      - name: Install audio tools for worker tests
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Test
         run: cargo test --locked --all-targets -j2
       # The declaration is generated from the tools, so it cannot drift from the code.
@@ -120,3 +122,24 @@ jobs:
           cat vis-extension-release.json
           gh release upload "${GITHUB_REF_NAME}" vis-extension-release.json \
             --clobber --repo "${GITHUB_REPOSITORY}"
+
+  publish:
+    needs: index
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release in the Vis Extension Center
+        env:
+          GH_TOKEN: ${{ secrets.VIS_EXTENSION_PUBLISH_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::Set the VIS_EXTENSION_PUBLISH_TOKEN secret. Without it, the schedule in Blockether/vis publishes this release some hours later."
+            exit 0
+          fi
+          gh workflow run extension-publish.yml --repo Blockether/vis \
+            -f repository_url="https://github.com/$GITHUB_REPOSITORY" \
+            -f subdirectory="" \
+            -f release_tag="$RELEASE_TAG" \
+            -f revision="$GITHUB_SHA"
