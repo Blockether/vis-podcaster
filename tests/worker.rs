@@ -10,7 +10,9 @@ use std::time::Duration;
 use serde_json::json;
 use vis_podcaster::audio::{Clip, RATE, encode_wav};
 use vis_podcaster::pipeline::{Gates, RenderOptions, render};
-use vis_podcaster::speech::{Answer, Audio, Engines, SpeechApi, SpeechError, Voice};
+use vis_podcaster::speech::{
+    Answer, Audio, Engines, SpeechApi, SpeechError, SpeechSpan, Transcription, Voice,
+};
 use vis_podcaster::text::word_count;
 
 /// A speech engine that answers with a tone and remembers what it was asked to say.
@@ -85,7 +87,7 @@ impl SpeechApi for Fake {
         wav: Vec<u8>,
         _engine: Option<String>,
         _timeout: Duration,
-    ) -> Answer<'_, String> {
+    ) -> Answer<'_, Transcription> {
         Box::pin(async move {
             if wav.is_empty() {
                 return Err(SpeechError::from("empty recording".to_owned()));
@@ -96,7 +98,13 @@ impl SpeechApi for Fake {
                 .borrow_mut()
                 .pop_front()
                 .unwrap_or_else(|| self.all.borrow().join(" "));
-            Ok(heard)
+            Ok(Transcription {
+                text: heard,
+                speech_spans: vec![SpeechSpan {
+                    start_ms: 300,
+                    end_ms: 600,
+                }],
+            })
         })
     }
 
@@ -253,5 +261,30 @@ async fn the_second_render_reuses_the_takes() {
     .expect("second render");
     assert!(again.takes[0].is_cached);
     assert_eq!(again.retakes, 0);
+    assert!(again.is_skipped);
+    // Rebuild the subtitles without redoing the judge call.
+    std::fs::remove_file(&again.transcript).unwrap();
+    let rebuilt = render(
+        &api,
+        &engines,
+        &script(),
+        &out,
+        RenderOptions {
+            force: false,
+            ..options()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(rebuilt.quality.parts[0].is_cached);
+    assert_eq!(rebuilt.quality.speech_spans, again.quality.speech_spans);
+    let first = (again.takes[0].start * 1000.).round() as u64;
+    assert_eq!(
+        again.quality.speech_spans[0],
+        SpeechSpan {
+            start_ms: first + 100,
+            end_ms: first + 400
+        }
+    );
     let _ = std::fs::remove_dir_all(&out);
 }

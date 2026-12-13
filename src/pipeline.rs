@@ -5,7 +5,7 @@ use crate::script::{
     Episode, Issue, ScriptError, ScriptError as Script, Severity, check_script, estimated_minutes,
     expand, load_episode, script_names,
 };
-use crate::speech::{Audio, Engines, SpeechApi, SpeechError};
+use crate::speech::{Audio, Engines, SpeechApi, SpeechError, SpeechSpan, Transcription};
 use crate::text::{
     WordErrors, fact_heard_with, proper_names, word_count, word_errors, word_errors_with,
 };
@@ -223,6 +223,8 @@ impl Take {
 /// One part of the mix that the judge engine heard. A part holds whole lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JudgePart {
+    #[serde(skip)]
+    speech_spans: Vec<SpeechSpan>,
     pub first_line: usize,
     pub last_line: usize,
     pub start: f64,
@@ -294,6 +296,9 @@ impl fmt::Display for FactCheck {
 /// Measured quality of finished audio against its script, and the gates that failed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Quality {
+    /// Voice activity from Vis on the episode clock, not the silent gaps of the mix.
+    #[serde(default)]
+    pub speech_spans: Vec<SpeechSpan>,
     pub wer: f64,
     pub reference_words: usize,
     pub facts_heard: usize,
@@ -904,7 +909,10 @@ async fn hear<S: SpeechApi>(api: &S, engine: &str, clip: &Clip) -> Result<String
             Some(engine.to_owned()),
             Duration::from_secs(crate::speech::TRANSCRIBE_TIMEOUT),
         )
-        .await?)
+        .await?
+        .text
+        .trim()
+        .to_owned())
 }
 
 /// What an engine hears in a clip, part by part: its cost grows faster than the length.
@@ -913,16 +921,44 @@ async fn judge<S: SpeechApi>(
     engine: &str,
     clip: &Clip,
     timeout: Duration,
-) -> Result<String, PipelineError> {
-    let mut heard = Vec::new();
+) -> Result<Transcription, PipelineError> {
+    let mut heard = Transcription::default();
+    let mut samples = 0_u64;
     for part in crate::audio::split(clip, JUDGE_PART_SECONDS, 10.0) {
         let wav = crate::audio::encode_wav(&part);
-        heard.push(
-            api.transcribe(wav, Some(engine.to_owned()), timeout)
-                .await?,
-        );
+        let result = api
+            .transcribe(wav, Some(engine.to_owned()), timeout)
+            .await?;
+        let offset = samples * 1000 / u64::from(clip.rate);
+        samples += part.samples.len() as u64;
+        let text = result.text.trim();
+        if !heard.text.is_empty() && !text.is_empty() {
+            heard.text.push(' ');
+        }
+        heard.text.push_str(text);
+        for span in result.speech_spans {
+            heard.speech_spans.push(SpeechSpan {
+                start_ms: offset + span.start_ms,
+                end_ms: offset + span.end_ms,
+            });
+        }
     }
-    Ok(heard.join(" ").trim().to_owned())
+    Ok(heard)
+}
+
+/// The judge hears a padded part. Cache local times, since edits can move the part.
+fn episode_spans(spans: Vec<SpeechSpan>, start: f64, end: f64) -> Vec<SpeechSpan> {
+    let first = (start * 1000.).round() as u64;
+    let last = (end * 1000.).round() as u64;
+    let pad = (JUDGE_PAD * 1000.).round() as u64;
+    let at = |ms: u64| (first + ms.saturating_sub(pad)).min(last);
+    spans
+        .into_iter()
+        .filter_map(|s| {
+            let (start_ms, end_ms) = (at(s.start_ms), at(s.end_ms));
+            (start_ms < end_ms).then_some(SpeechSpan { start_ms, end_ms })
+        })
+        .collect()
 }
 
 fn wer_of(names: &BTreeSet<String>, language: &str, references: &[&str], heard: &str) -> f64 {
@@ -1336,6 +1372,7 @@ pub async fn render<S: SpeechApi>(
         });
     if !options.force
         && earlier.get("fingerprint").and_then(Value::as_str) == Some(fingerprint.as_str())
+        && earlier["quality"]["speech_spans"].is_array()
         && final_file.exists()
         && vtt.exists()
         && every_take_cached
@@ -1575,20 +1612,20 @@ async fn judge_lines<S: SpeechApi>(
         let wav = crate::audio::encode_wav(&clip);
         let path = cache.join(format!("{}.json", sha_engine_wav(engine, &wav)));
         let saved = if force { json!({}) } else { read_json(&path) };
-        let mut is_cached = saved.get("heard").is_some();
-        let mut heard = saved
-            .get("heard")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        if !is_cached {
-            heard = judge(api, engine, &clip, Duration::from_secs(3600)).await?;
-            if !heard.is_empty() {
-                write_json(&path, &json!({"engine": engine, "heard": heard}))?;
+        let cached = serde_json::from_value::<Transcription>(saved).ok();
+        let is_cached = cached.is_some();
+        let result = if let Some(result) = cached {
+            result
+        } else {
+            let result = judge(api, engine, &clip, Duration::from_secs(3600)).await?;
+            if !result.text.is_empty() {
+                write_json(&path, &json!(result))?;
             }
-            is_cached = false;
-        }
+            result
+        };
+        let heard = result.text;
         rows.push(JudgePart {
+            speech_spans: episode_spans(result.speech_spans, takes[first].start, takes[last].end),
             first_line: first,
             last_line: last,
             start: takes[first].start,
@@ -1805,7 +1842,7 @@ pub async fn measure<S: SpeechApi>(
     let names = script_names(episode);
     let clip = crate::audio::decode_file(audio_file, 16_000)?;
     let mut judged: Vec<JudgePart> = Vec::new();
-    let (errors, words, heard);
+    let (errors, words, heard, speech_spans);
     if !parts.is_empty()
         && let Some(episode) = episode
     {
@@ -1825,13 +1862,19 @@ pub async fn measure<S: SpeechApi>(
         }
         errors = judged.iter().map(|part| part.errors).sum();
         words = judged.iter().map(|part| part.reference_words).sum();
+        speech_spans = judged
+            .iter_mut()
+            .flat_map(|part| std::mem::take(&mut part.speech_spans))
+            .collect();
         heard = judged
             .iter()
             .map(|part| part.heard.as_str())
             .collect::<Vec<&str>>()
             .join(" ");
     } else {
-        let transcript = judge(api, &engines.judge, &clip, timeout).await?;
+        let result = judge(api, &engines.judge, &clip, timeout).await?;
+        speech_spans = result.speech_spans;
+        let transcript = result.text;
         let found: WordErrors = match episode {
             Some(episode) => errors_of(episode, &transcript, reference),
             None => word_errors(reference, &transcript, language),
@@ -1853,7 +1896,7 @@ pub async fn measure<S: SpeechApi>(
         && engines.asr != engines.judge
     {
         // Without takes, the ASR engine hears the whole file once more as the second opinion.
-        let second = judge(api, &engines.asr, &clip, timeout).await?;
+        let second = judge(api, &engines.asr, &clip, timeout).await?.text;
         for (check, (_, said)) in checks.iter_mut().zip(facts.iter()) {
             if check.is_heard() {
                 continue;
@@ -1940,6 +1983,7 @@ pub async fn measure<S: SpeechApi>(
         .map(|(_, message)| message)
         .collect();
     Ok(Quality {
+        speech_spans,
         wer,
         reference_words: words,
         facts_heard: facts.len() - missing.len(),
@@ -2005,6 +2049,27 @@ pub async fn evaluate<S: SpeechApi>(
 mod parity {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn intervals_follow_a_moved_judge_part_without_its_padding() {
+        let spans = vec![
+            SpeechSpan {
+                start_ms: 0,
+                end_ms: 100,
+            },
+            SpeechSpan {
+                start_ms: 150,
+                end_ms: 1500,
+            },
+        ];
+        assert_eq!(
+            episode_spans(spans, 3.5, 4.5),
+            vec![SpeechSpan {
+                start_ms: 3500,
+                end_ms: 4500
+            }]
+        );
+    }
 
     #[test]
     fn cache_keys_match_the_python_ones() {

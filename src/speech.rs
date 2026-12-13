@@ -8,6 +8,7 @@ use std::pin::Pin;
 use std::time::Duration;
 use vis_extension::CallContext;
 use vis_extension::services::{AddVoice, Speak, Transcribe, UpdateVoice};
+pub use vis_extension::services::{SpeechSpan, Transcription};
 
 /// The text-to-speech engine of a host that names no engine.
 pub const TTS_ENGINE: &str = "supertonic-local";
@@ -77,7 +78,7 @@ pub trait SpeechApi {
         wav: Vec<u8>,
         engine: Option<String>,
         timeout: Duration,
-    ) -> Answer<'_, String>;
+    ) -> Answer<'_, Transcription>;
     /// Clone a voice from a recording.
     fn add_voice(
         &self,
@@ -196,15 +197,14 @@ impl SpeechApi for HostSpeech<'_> {
         wav: Vec<u8>,
         engine: Option<String>,
         timeout: Duration,
-    ) -> Answer<'_, String> {
+    ) -> Answer<'_, Transcription> {
         let cx = self.cx;
         Box::pin(async move {
-            let mut request = Transcribe::new(wav).timeout(timeout);
+            let mut request = Transcribe::new(wav).preserve_audio().timeout(timeout);
             if let Some(engine) = engine {
                 request = request.engine(engine);
             }
-            let heard = cx.speech().transcribe(request).await.map_err(fail)?;
-            Ok(heard.text.trim().to_owned())
+            cx.speech().transcribe(request).await.map_err(fail)
         })
     }
 
