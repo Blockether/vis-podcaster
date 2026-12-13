@@ -2041,4 +2041,46 @@ mod parity {
             "e0cb5c2f3809e99f3cf4"
         );
     }
+    #[test]
+    fn a_position_seeded_take_moves_to_its_new_key() {
+        let cache =
+            std::env::temp_dir().join(format!("vis-podcaster-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        std::fs::create_dir_all(&cache).expect("temp cache");
+        let engine = "supertonic-local";
+        let voice = "M1";
+        let spoken = "Salt moved kingdoms.";
+        let legacy = 7919;
+        let seed = 12345;
+        let old = sha(&[
+            json!(engine),
+            json!(voice),
+            json!(spoken),
+            json!(legacy),
+            json!("gigaam-local"),
+        ]);
+        std::fs::write(cache.join(format!("{old}.wav")), b"RIFF").expect("old wav");
+        std::fs::write(
+            cache.join(format!("{old}.json")),
+            r#"{"seed": 7919, "heard": "salt moved kingdoms"}"#,
+        )
+        .expect("old json");
+        let key = take_key(&cache, engine, voice, spoken, seed, legacy, "gigaam-local");
+        assert_eq!(key, "ef78f45c8f9d857cd584");
+        assert_eq!(
+            std::fs::read(cache.join(format!("{key}.wav"))).expect("new wav"),
+            b"RIFF"
+        );
+        assert!(cache.join(format!("{key}.json")).exists());
+        assert!(
+            cache.join(format!("{old}.wav")).exists(),
+            "the old take stays, so an older podcaster still reads it"
+        );
+        // A second call finds the new key and copies nothing again.
+        assert_eq!(
+            take_key(&cache, engine, voice, spoken, seed, legacy, "gigaam-local"),
+            key
+        );
+        let _ = std::fs::remove_dir_all(&cache);
+    }
 }
