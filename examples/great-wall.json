@@ -8,13 +8,13 @@
     {
       "id": "maya",
       "name": "Maya",
-      "voice": "qwen3-tts-mlx:caro",
+      "voice": "supertonic-local:F1",
       "role": "host"
     },
     {
       "id": "daniel",
       "name": "Daniel",
-      "voice": "qwen3-tts-mlx:stuart",
+      "voice": "supertonic-local:M1",
       "role": "history guest"
     }
   ],

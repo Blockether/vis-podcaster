@@ -22,6 +22,6 @@ hears again only the parts of the episode near them. `changes.mp3` then holds on
 you can review an edit without the full episode. A render of an unchanged script returns the earlier
 result at once.
 
-The named voices (`stuart`, `caro`, `fabien`, `estelle` and others) are cloned from bundled clips
-with CC0-1.0 or CC-BY-4.0 licenses. `babashka/backend/vis_podcaster/voices/voices.json` gives the source and the
-credit of each clip. Clone only a voice whose owner agrees.
+Cloned voices come from a recording of one speaker: `podcast.add_voice` sends it to the cloning
+engine and returns the voice `id`, and the script names that id as a host voice. Clone only a
+voice whose owner agrees.

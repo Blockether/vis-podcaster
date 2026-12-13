@@ -1,124 +1,69 @@
 # vis-podcaster
 
-Turn a written dialogue into a mastered two-host podcast episode with Vis speech engines.
+A Vis extension that turns a script into a two-host podcast: it speaks every line, checks
+each take with speech recognition, retakes the lines that fail, masters the mix against
+loudness and pace gates, and writes the episode, its transcript and its subtitles. A series
+of episodes becomes one audiobook with chapters and original music.
 
-## When to use
+The tool reads `skills/podcast/SKILL.md` before the first episode; that file is the manual.
 
-See [Details](docs/details.md) for when to use the extension, what a render gives you and the voices.
+## Tools
 
-## Requirements
+`podcast.check`, `podcast.render`, `podcast.evaluate`, `podcast.check_series`,
+`podcast.assemble`, `podcast.voices`, `podcast.add_voice`, `podcast.update_voice`,
+`podcast.remove_voice`.
 
-- Vis (`vis-agent`) 0.8.0 or newer. See [Runtimes](#runtimes) for runtime requirements.
-- For the fastest and most natural voices: Apple silicon and a Python with `mlx-audio` at
-  `~/.vis/podcaster/mlx-venv/bin/python`, or in `VIS_PODCASTER_QWEN_PYTHON`. Without it, the same
-  voices work on `qwen3-tts-local`, but slower.
-- A five-minute episode takes about five minutes to render on `qwen3-tts-mlx`.
+The extension alias is `podcast`. The binary is `bin/vis-podcaster`; it speaks the extension
+protocol on stdin and stdout, and `vis-podcaster manifest` writes `vis-extension.json`.
 
-## Install
+## Speech
 
-```bash
-vis-agent extension install Blockether/vis-podcaster --trust
+All speech goes through the host `speech` service, so the engines are the ones Vis installs:
+
+| Use | Engine | Value |
+| --- | --- | --- |
+| Speech | `supertonic-local` | `VIS_PODCASTER_TTS_ENGINE` |
+| Cloned voices | `zonos3-local` | `VIS_PODCASTER_CLONING_ENGINE` |
+| Take check | `gigaam-local` | `VIS_PODCASTER_ASR_ENGINE` |
+| Mix judge | `gigaam-local` | `VIS_PODCASTER_JUDGE_ENGINE` |
+
+A host in the script may name its engine, so one episode can mix engines. Nothing else in the
+code names an engine, so a new engine needs no change here.
+
+## Gates
+
+`max_wer` 0.05, `min_fact_recall` 1, `target_lufs` -16 with a tolerance of 1 LU,
+`max_true_peak` -1 dBTP, `min_wpm` 120, `max_wpm` 190, `max_pause` 2 s, `max_clipped` 0.
+`podcast.render` and `podcast.evaluate` take `gates` to override them.
+
+## Files
+
+A render writes `episode.mp3`, `episode.vtt`, `transcript.md`, `manifest.json` and, when a
+line changed, `changes.mp3` plus `review.json`. `takes/` and `judge/` cache the verified
+takes, so the next run speaks only the lines that changed.
+
+## Permissions
+
+The package asks for three things, and the person sees them at install:
+
+| Kind | What | Why |
+| --- | --- | --- |
+| `files` | `${workspace}` read and write | Read the script, write the episode, its takes and its manifest |
+| `env` | the four `VIS_PODCASTER_*` names | Choose the engines per host |
+| `executables` | `ffmpeg`, jailed | Decode, master and encode the audio |
+
+## Build, test and package
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -j2 -- -D warnings
+cargo test --locked --all-targets -j2       # unit tests, the craft rules, one scripted render
+cargo run --locked --features manifest -j2 -- manifest --check
 ```
 
-Then run `/reload` in Vis.
+`vis-extension.json` is generated from the tools, so `manifest --check` fails when they drift.
+A release builds `bin/vis-podcaster` for `darwin-arm64` and `linux-x64`, packs the declaration,
+the worker and `skills/` at the archive root, and attaches the archives and a
+`vis-extension-release.json` index to the release.
 
-## Runtimes
-
-Vis installs the implementation for the active runtime. Set it before you install the extension.
-Use `vis-agent set runtime python` or `vis-agent set runtime babashka`.
-
-- Python uses the Vis Python runtime (Python 3.12 or newer).
-- Babashka uses `uv` from `PATH` to run a separate Python 3.12 process. It does not
-  install or load the Vis Python runtime. Run `uv python install 3.12` to prepare this interpreter
-  before you work offline. Use a Vis version that supplies the Babashka extension speech service.
-- Both runtimes use FFmpeg for audio. Both can use the same local Vis speech engines and added voices.
-  Both attach the episode audio and any changed lines. Python also shows custom Activity cards.
-
-In Babashka, use `(podcast/check "episode.json")` and
-`(podcast/render "episode.json" "out/episode" {:max-takes 3})`.
-
-## Run an episode in `py3`
-
-The `podcast` tools:
-
-| Tool | Result |
-|---|---|
-| `podcast.check(script)` | The issues, the size and the voice of each host. |
-| `podcast.render(script, out_dir)` | The episode, its subtitles and the quality report. |
-| `podcast.evaluate(audio_file, script)` | The gates of an audio file that another tool made. |
-| `podcast.check_series(scripts)` | The checks of several scripts in one result. |
-| `podcast.assemble(renders, out_file)` | One audiobook with chapters, from rendered episodes. |
-| `podcast.voices()`, `podcast.add_voice(...)`, `podcast.update_voice(...)`, `podcast.remove_voice(...)` | The voices of this machine. |
-
-A script, an audio file and a folder are paths relative to the workspace root.
-
-```python
-check = await podcast.check("episode.json")
-print(check)
-episode = await podcast.render("episode.json", "out/episode")
-print(episode)
-```
-
-For a series, check the scripts together, render each episode into its own directory, then join
-the renders into one audiobook with chapters:
-
-```python
-print(await podcast.check_series(["ep1.json", "ep2.json"]))
-book = await podcast.assemble(["out/ep1", "out/ep2"], "out/book.m4b")
-print(book)
-```
-
-To add music, give a mood: `warm`, `bright` or `calm`. The podcaster composes an original theme and
-sting for the book, so the music has no license terms. The theme opens the book and plays quietly
-under the first words. The sting plays between the chapters, and the theme closes the book. Music
-also works on one render:
-
-```python
-book = await podcast.assemble(["out/episode"], "out/episode-music.mp3", music="warm")
-```
-
-To use your own music, give a file, such as `music="theme.mp3"`, or a mapping, such as
-`{"theme": "theme.mp3", "sting": "sting.wav", "bed": -18}`.
-
-To make the speech faster or slower, give `speed`, such as `speed=1.1` for 10% faster. The pitch
-does not change, and the music keeps its tempo.
-
-## From your code
-
-`py3` calls the tools as `await podcast.check("episode.json")`. The SDK calls are synchronous and work inside a Vis extension callback:
-
-```python
-from blockether import vis
-
-
-class Episodes:
-    """Check and join episodes of a series."""
-
-    def join(self, folders: list[str], out: str) -> str:
-        """Join rendered episodes into one audiobook. Returns its path."""
-        book = vis.tools.podcast.assemble(folders, out, music="warm")
-        return book.audio
-
-
-ext = vis.Extension("episodes", description="Episode checks and audiobooks.")
-ext.expose(Episodes(), name="episodes")
-```
-
-Paths cross the callback boundary as text, so `book.audio`, `book.transcript` and each chapter path are strings. `vis.tools.podcast` raises `vis.errors.NoCall` in code that Vis does not call, and `vis.errors.NotBound` outside Vis.
-
-## Develop
-
-```bash
-uv sync --group dev
-uv run --group dev pytest
-uv run --group dev ruff check extension.py babashka/backend tests
-(cd babashka && bb test)
-```
-
-Set `VIS_CONTRACT_SCHEMA_DIR` to `packages/vis-contract/resources/vis-contract/schema` in a Vis
-checkout to run the contract schema test. The parity test uses Babashka, `uv`, and FFmpeg. It uses
-sample audio in place of speech models.
-
-## License
-
-Apache License 2.0. See `LICENSE`.
+FFmpeg must be on `PATH`; it decodes, masters and encodes the audio.

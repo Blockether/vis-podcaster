@@ -9,12 +9,8 @@ The `podcast` tools turn a written dialogue into a mastered episode. Each line i
 checked by speech recognition and recorded again when the check fails. A second recognizer then
 judges the finished file against measurable quality gates.
 
-## Calls in Babashka
-
-The steps below show Python calls. In Babashka, use `(podcast/voices {:language "fr"})`,
-`(podcast/add-voice "clip.wav" "Ada" {:transcript "..."})`, `(podcast/check script)`, or
-`(podcast/render script "out/episode" {:force true})`. Read result fields by their JSON names,
-for example `(get result "quality")`.
+The steps below show Python calls. Read the fields of a result by their JSON names,
+for example `r["quality"]["wer"]`.
 
 ## Steps
 
@@ -35,50 +31,45 @@ for example `(get result "quality")`.
    Change only the lines that the review names: a full rewrite brings new faults.
 5. Run `print(await podcast.check(script))`. Fix every error. Read every warning and fix it, or
    tell the person why it stays.
-6. Run `r = await podcast.render(script, "out/episode")`, then `print(r)`. On `qwen3-tts-mlx`, a
-   five-minute episode takes about five minutes: three for the lines and two for the final
-   judgement. The next line speaks while speech recognition checks the current one.
-7. Read the gates in `r.quality`. When a gate fails, follow [Repair](#repair) and render again
+6. Run `r = await podcast.render(script, "out/episode")`, then `print(r)`. A five-minute
+   episode takes about five minutes: three for the lines and two for the final judgement. The
+   next line speaks while speech recognition checks the current one, and FFmpeg masters the mix
+   while the judge hears it.
+7. Read the gates in `r["quality"]`. When a gate fails, follow [Repair](#repair) and render again
    into the same directory. Only the changed lines are spoken and judged again. The other lines
    keep their takes and their pauses, also when you add or remove a line.
 8. After a render that changed lines, listen to `out/episode/changes.mp3`, or give it to the
    person. It holds only the lines whose audio changed, each with one second before it, so a
-   review does not need the full episode. `r.changed` lists these lines.
+   review does not need the full episode. `r["changed"]` lists these lines.
 9. Give the person `out/episode/episode.mp3`, `episode.vtt` and the quality report. State any
-   gate that still fails and any line in `r.unverified`.
+   gate that still fails and any line in `r["unverified"]`.
 
-A render of an unchanged script, with the same voices, settings and podcaster code, returns the
-earlier result at once. `force=True` builds the files again from the cached takes, and the judge
+A render of an unchanged script, with the same voices and settings, returns the earlier result at
+once. `force=True` builds the files again from the cached takes, and the judge
 hears every part again. For new takes, change `seed`, or delete `out/episode/takes`: the next render
 then speaks every line again. Do this also when a new clip replaces a cloned voice and keeps its id:
 the cache knows a voice only by its id.
 
 ## Best voices
 
-Use `qwen3-tts-mlx` on Apple silicon. It is the fastest and most natural engine: a line takes
-about half its own length to speak. It needs a Python with `mlx-audio` at
-`~/.vis/podcaster/mlx-venv/bin/python` or in `VIS_PODCASTER_QWEN_PYTHON`.
+Use the speech engines that Vis installs. `supertonic-local` speaks 31 languages, needs no
+download per voice and returns a line in about its own length. It has ten voices: `M1` to `M5`
+and `F1` to `F5`. A voice keeps its own accent in every language.
 
 | Language | Pair | Other voices |
 | --- | --- | --- |
-| English | `stuart` (calm male narrator, British) and `caro` (warm female narrator) | `peter` (deep male narrator), `charles` (clear male, British), `una` (casual female host, American) |
-| French | `fabien` (upbeat male presenter) and `estelle` (conversational female) | |
-| Spanish | `enrique` (neutral male) and `andrea` (warm female) | |
-| Any model language | `aiden` (sunny American male) and `serena` (warm female) | `ryan`, `eric`, `dylan`, `vivian`, `uncle_fu`, `ono_anna`, `sohee` |
+| English | `M1` (calm male narrator) and `F1` (warm female narrator) | `M2`, `M3`, `F2`, `F3` |
+| Polish | `M2` and `F2` | any voice: all of them speak Polish |
+| French, Spanish, German | `M1` and `F1`, or the pair the example scripts name | |
 
-- The named voices are cloned from bundled clips with CC0 or CC-BY-4.0 licenses. `voices.json`
-  in the package gives the source and the credit of each clip.
-- Set the script `language`. The model speaks English, Chinese, Japanese, Korean, German, French,
-  Spanish, Italian, Portuguese and Russian. Any voice speaks any of these languages, with its own accent.
-- `una` adds casual fillers such as "uh", drops some consonants and can turn a statement into a
-  question. Use her for a relaxed host, not for a narrator or for lines full of facts.
-- `estelle` speaks about a third faster than `fabien`. Give her the shorter turns, or add `pause`
-  values before her long turns.
-- The model has no Polish and no other language outside the list. For such a language, choose a
-  voice of that language from `podcast.voices(language=...)` on a Vis engine.
-- Without the MLX Python, the same built-in names work on `qwen3-tts-local`, but slower. The next
-  choice is `emma` and `carter` on `vibevoice-local`.
-
+- Set the script `language`; the engine reads the text in that language. `pl`, `en`, `fr`, `es`
+  and `de` are among the 31 it writes.
+- Run `podcast.voices(language="pl")` to list what the installed engines have for a language.
+- A host names `voice`, and `engine` when it is not `supertonic-local`. The `engine:voice` form
+  works too, for example `supertonic-local:M1`.
+- A cloned voice speaks on the cloning engine, so name the voice that `add_voice` returned.
+- `gigaam-local` transcribes 21 languages, Polish among them. It checks each take and judges the
+  mix, so a language without a recognizer cannot pass the gates.
 ## Write a good episode
 
 Write the episode the way a radio producer does: for a listener who cannot scroll back.
@@ -106,7 +97,7 @@ Write the episode the way a radio producer does: for a listener who cannot scrol
    and do not announce it: "Here's what I'm taking home" is a recap too. One host says it; the
    other host does not sum it up again.
 
-Plan the length at about 170 words a minute, the speed of `qwen3-tts-mlx`: 750 words is about four
+Plan the length at about 170 words a minute, the pace of a clear host: 750 words is about four
 and a half minutes.
 
 ### Check the facts
@@ -213,7 +204,7 @@ specific. For other languages, it checks only sentence length and the question s
 
 | Failure | Action |
 | --- | --- |
-| A line in `r.unverified` | `print(r)` gives its WER and pace. Read `heard` in its take. Simplify the sentence or add a pronunciation. |
+| A line in `r["unverified"]` | `print(r)` gives its WER and pace. Read `heard` in its take. Simplify the sentence or add a pronunciation. |
 | WER above the gate | `print(r)` lists the three judge parts with the most errors, with their lines and times. Find the lines with the highest `wer` in `r.takes` and fix them as above. |
 | WER above the gate, but every take is verified | Compare each part in `r.quality.parts` with the `heard` text of the takes of its lines. Fix only a line whose own take is wrong. Else the judge misheard the file; this happens most in French. Report it. |
 | Both recognizers hear the same wrong words | Words run together, such as "ta tour" heard as "tatoué". Rephrase the words: "pour toi, la tour". |

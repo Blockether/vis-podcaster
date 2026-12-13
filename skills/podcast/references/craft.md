@@ -16,7 +16,7 @@ marks a rule that `podcast.check` tests; the other rules need your judgement.
 | Tell an anecdote, then reflect on what it means. Alternate the two. | [S7], [S15] | |
 | Make a point once and move on. Repeat only the one or two key ideas. | [S3], [S12] | |
 | End on the takeaway. Do not summarize the summary, announce the takeaway or tease "next time on". | [S4], [S11] | `check`: recap at the end |
-| Plan about 150 words a minute for a human host; above about 160 a human sounds rushed. `qwen3-tts-mlx` speaks about 170 and still sounds clear, so the render gate accepts 120 to 190. | [S10] | render gate: pace |
+| Plan about 150 words a minute for a human host; above about 160 a human sounds rushed. `supertonic-local` speaks about 170 and still sounds clear, so the render gate accepts 120 to 190. | [S10] | render gate: pace |
 
 ## Two hosts
 

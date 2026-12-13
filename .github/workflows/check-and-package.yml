@@ -1,0 +1,122 @@
+name: Check and package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -j2 -- -D warnings
+      - name: Test
+        run: cargo test --locked --all-targets -j2
+      # The declaration is generated from the tools, so it cannot drift from the code.
+      - name: The declaration matches the tools
+        run: cargo run --locked --features manifest -j2 -- manifest --check
+
+  package:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            platform: darwin-arm64
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            platform: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the worker
+        run: cargo build --locked --release -j2 --target ${{ matrix.target }}
+      - name: Pack the declaration, the worker and the skill
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          # A native archive holds the declaration and the worker at its root, in no extra folder.
+          mkdir -p package/bin
+          cp "target/$TARGET/release/vis-podcaster" package/bin/
+          chmod +x package/bin/vis-podcaster
+          cp vis-extension.json README.md package/
+          cp -R skills package/
+          name="vis-podcaster-$PLATFORM.tar.gz"
+          tar -C package -czf "$name" .
+          digest=$(sha256sum "$name" | cut -d' ' -f1)
+          size=$(wc -c < "$name" | tr -d ' ')
+          version=$(jq -r .version vis-extension.json)
+          id=$(jq -r .name vis-extension.json)
+          low=$(jq -r .implementations.native.protocol.min vis-extension.json)
+          high=$(jq -r .implementations.native.protocol.max vis-extension.json)
+          jq -n --arg target "$PLATFORM" --arg url "$name" --arg sha "$digest" \
+            --argjson size "$size" --arg id "$id" --arg version "$version" \
+            --argjson low "$low" --argjson high "$high" \
+            '{id: $id, version: $version, protocol: {min: $low, max: $high},
+              packages: [{target: $target, url: $url, format: "tar.gz", sha256: $sha, size: $size}]}' \
+            > "release-$PLATFORM.json"
+          echo "$name" >> artifacts
+          echo "release-$PLATFORM.json" >> artifacts
+      - name: Attach the archive to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "${GITHUB_REF_NAME}" $(cat artifacts) --clobber --repo "${GITHUB_REPOSITORY}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: release-${{ matrix.platform }}.json
+
+  index:
+    # One release index next to the archives, with a row per platform.
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+      - name: Write and attach the release index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -s '{id: .[0].id, version: .[0].version, protocol: .[0].protocol,
+                  packages: (map(.packages[0]) | sort_by(.target))}' \
+            release-*.json > vis-extension-release.json
+          cat vis-extension-release.json
+          gh release upload "${GITHUB_REF_NAME}" vis-extension-release.json \
+            --clobber --repo "${GITHUB_REPOSITORY}"
